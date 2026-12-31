@@ -915,6 +915,7 @@ function qbApiFalla(st, d){
   if(st === 401 && !(d && d.error)){ refresca(qbApiEstado, salir); return; }
   aviso('mQbApi', (d && d.error) ? d.error : 'No se pudo hablar con la funcion de QuickBooks.', false);
   var b = $('bQbApiVer'); if(b) b.disabled = false;
+  b = $('bQbAplicar'); if(b && b.disabled){ b.disabled = false; b.innerHTML = 'No se pudo. Intentar otra vez'; }
 }
 
 function qbApiLlama(cuerpo, ok){
@@ -1314,6 +1315,10 @@ function qbEnsayo(){
 function qbAplica(){
   $('bQbAplicar').disabled = true;
   $('bQbAplicar').innerHTML = 'Aplicando&hellip;';
+  /* Por la API lo aplica la funcion: ella guarda la hora en que leyo QuickBooks
+     (ultimo_catalogo). Sin esa hora, lo vendido del carro y ya facturado se
+     restaba dos veces en Bodega. */
+  if(QBAPIUSADA){ qbApiRefresca(true); return; }
   /* La mesa de trabajo ya tiene EXACTAMENTE lo que acabas de revisar, no
      importa si vino del archivo o de la API. Se aplica eso, no algo nuevo. */
   qbRpc('gd_qb_aplicar', {p_de_verdad: true}, function(r){
