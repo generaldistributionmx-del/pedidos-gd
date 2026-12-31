@@ -87,6 +87,9 @@ select{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px sol
 .quita{background:none;border:0;color:#b91c1c;padding:12px 6px;text-decoration:underline}
 #cuadre{position:sticky;bottom:0;background:#fee2e2;color:#991b1b;padding:12px;border-radius:10px;font-weight:700;margin-top:14px;font-size:18px;z-index:2}
 #cuadre.ok{background:#dcfce7;color:#14532d}
+.lapiz{background:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:9px 11px;margin-left:9px;font-size:17px;line-height:1;flex:none}
+.viejo{text-decoration:line-through;color:#8a929c}
+.ren input[type=checkbox]{width:24px;height:24px;margin-right:10px;flex:none}
 canvas{display:block;width:100%;height:150px;background:#fff;border:1px solid #cfd4da;border-radius:9px;touch-action:none}
 .debe{background:#fee2e2;color:#991b1b;border-radius:10px;padding:12px;margin-bottom:8px}
 </style>
@@ -111,7 +114,7 @@ canvas{display:block;width:100%;height:150px;background:#fff;border:1px solid #c
   <div class="cab"><button id="bAtras">&#8592; Regresar</button></div>
   <div class="caja">
     <div id="eCab"></div>
-    <h3>Productos</h3><small>Toca solo lo que <b>no</b> se qued&oacute;.</small>
+    <h3>Productos</h3><small>Toca lo que <b>no</b> se qued&oacute;. Con el l&aacute;piz bajas el precio.</small>
     <div id="eLin"></div>
     <h3>Cr&eacute;dito por producto caducado o roto</h3>
     <div id="eCre"></div><button class="gris ancho" id="bCre">+ Dar cr&eacute;dito</button>
@@ -247,7 +250,7 @@ var YO = carga64(txt('gdp_tok')).sub || '';
 function k(n){ return 'gde_' + n + '_' + YO; }
 var NADA = {facturas:[], deben:[], pagos:[], hechas:[]};
 var D = lee(k('mias'), NADA), COLA = lee(k('cola'), []), BORR = lee(k('borr'), {});
-var E = null, F = null, C = null, DEP = null, ABIERTO = '';
+var E = null, F = null, C = null, DEP = lee(k('dep'), null), ABIERTO = '', LAPIZ = '';
 function guardaCola(){ return pon(k('cola'), COLA); }
 function guardaE(){ if(E){ BORR[E.factura_id] = E; pon(k('borr'), BORR); } }
 function enCola(tipo, id){ for(var i=0;i<COLA.length;i++) if(COLA[i].tipo === tipo && COLA[i].de === id) return COLA[i]; return null; }
@@ -257,11 +260,16 @@ function mal(id, h){ $(id).innerHTML = h; $(id).style.display = h ? 'block' : 'n
 /* ---- las cuentas: al centavo, igual que en la base ---- */
 var MOT = [['no_quiso','No lo quiso'],['danado','Da\u00f1ado'],['no_llego','No lleg\u00f3']];
 function quitados(id){ var c = E.cam[id] || {}, s = 0, m; for(m in c) if(c.hasOwnProperty(m)) s += c[m]; return s; }
+/* El precio que bajo con el lapiz, o 0 si no lo cambio (o no se quedo ninguna). */
+function bajado(l){ var n = r2(num(E.pre[l.id])); return n > 0 && n < l.precio && quitados(l.id) < l.cantidad ? n : 0; }
+function precioMal(l){ var v = E.pre[l.id]; return v !== undefined && v !== '' && quitados(l.id) < l.cantidad && !bajado(l); }
+function queda(l){ var q = quitados(l.id); return q ? r2((l.cantidad - q) * l.precio) : l.importe; }
+function rebaja(l){ var n = bajado(l); return n ? Math.max(0, r2(queda(l) - r2((l.cantidad - quitados(l.id)) * n))) : 0; }
 function cuentas(){
-  var i, l, q, dev = 0, cre = 0;
-  for(i=0;i<F.lineas.length;i++){ l = F.lineas[i]; q = quitados(l.id); if(q) dev += l.importe - r2((l.cantidad - q) * l.precio); }
+  var i, l, dev = 0, reb = 0, cre = 0;
+  for(i=0;i<F.lineas.length;i++){ l = F.lineas[i]; dev += l.importe - queda(l); reb += rebaja(l); }
   for(i=0;i<E.cred.length;i++) cre += r2(num(E.cred[i].cantidad));
-  return {dev: r2(dev), cre: r2(cre), pagar: r2(F.total - r2(dev) - r2(cre))};
+  return {dev: r2(dev), reb: r2(reb), cre: r2(cre), pagar: r2(F.total - r2(dev) - r2(reb) - r2(cre))};
 }
 function sumaPagos(l){ var s = 0, i; for(i=0;i<l.length;i++) s += r2(num(l[i].cantidad)); return r2(s); }
 
@@ -275,7 +283,7 @@ function hPagos(l){
     for(f in NPAGO) h += '<button data-pf="' + i + '|' + f + '" class="' + (p.forma === f ? 'on' : '') + '">' + NPAGO[f] + '</button>';
     h += '</div><div class="dos"><input inputmode="decimal" placeholder="Cantidad $" autocomplete="off" data-pc="' + i + '" value="' + esc(p.cantidad) + '">' +
          (p.forma === 'cheque' || p.forma === 'money_order' ? '<input placeholder="N&uacute;mero" autocomplete="off" data-pn="' + i + '" value="' + esc(p.referencia) + '">' : '') + '</div>' +
-         (p.forma && p.forma !== 'efectivo' ? hFoto('p|' + i, p.foto, 'Foto (opcional)') : '') + (l.length > 1 ? ' <button class="quita" data-pq="' + i + '">Quitar</button>' : '') + '</div>'; }
+         (p.forma && p.forma !== 'efectivo' ? hFoto('p|' + i, p.foto, p.forma === 'cheque' ? 'Foto del cheque (obligatoria)' : 'Foto del money order (obligatoria)') : '') + (l.length > 1 ? ' <button class="quita" data-pq="' + i + '">Quitar</button>' : '') + '</div>'; }
   return h + '<button class="gris ancho" data-pm="1">+ Otro pago</button>';
 }
 function pagosMal(l, debe){
@@ -284,6 +292,7 @@ function pagosMal(l, debe){
     if(num(l[i].cantidad) < 0) return 'La cantidad no puede ser negativa.';
     if(!l[i].forma) return 'Escoge si fue efectivo, cheque o money order.';
     if(l[i].forma !== 'efectivo' && !String(l[i].referencia).replace(/\s/g,'')) return 'Escribe el n&uacute;mero del cheque o money order.';
+    if(l[i].forma !== 'efectivo' && !l[i].foto) return 'Falta la foto del cheque o money order.';
   }
   d = r2(debe - s);
   return d ? 'No cuadra: ' + (d > 0 ? 'faltan ' : 'sobran ') + money(Math.abs(d)) + '.' : '';
@@ -311,8 +320,9 @@ function abreEnt(id){
   var i; F = null; for(i=0;i<D.facturas.length;i++) if(D.facturas[i].id === id) F = D.facturas[i];
   if(!F) return;
   for(i=0;i<F.lineas.length;i++){ F.lineas[i].cantidad = Number(F.lineas[i].cantidad); F.lineas[i].precio = Number(F.lineas[i].precio); F.lineas[i].importe = Number(F.lineas[i].importe); }
-  F.total = Number(F.total); ABIERTO = '';
+  F.total = Number(F.total); ABIERTO = ''; LAPIZ = '';
   E = BORR[id] || {id: uuid(), factura_id: id, cam: {}, fcam: {}, cred: [], pagos: [pagoNuevo()], forma: 'pago', recibio: '', nota: ''};
+  if(!E.pre) E.pre = {};
   if(!F.puede_deber) E.forma = 'pago';
   $('recibio').value = E.recibio; $('nota').value = E.nota; mal('eMal', '');
   var h = '<b style="font-size:20px">' + esc(F.cliente) + '</b><div class="m">Factura ' + esc(F.numero) + ' &middot; ' + money(F.total) + '</div>', d = debenDe(F.cliente_qb), s = 0;
@@ -323,9 +333,11 @@ function abreEnt(id){
   pintaLin(); pintaCre(); pintaPag(); $('hEnt').style.display = 'block'; $('hEnt').scrollTop = 0; firmaLimpia();
 }
 function hLin(l){
-  var q = quitados(l.id), c = E.cam[l.id] || {}, i, m, h;
-  h = '<button class="cab2" data-ab="' + esc(l.id) + '"><span class="crece" style="pointer-events:none"><b>' + esc(l.producto) + '</b><span class="m" style="display:block">' + l.cantidad + ' &times; ' + money(l.precio) +
-      (q ? ' &middot; <span class="mal-t">se quedan ' + (l.cantidad - q) + '</span>' : '') + '</span></span><b style="pointer-events:none">' + money(q ? (l.cantidad - q) * l.precio : l.importe) + '</b></button>';
+  var q = quitados(l.id), c = E.cam[l.id] || {}, n = bajado(l), i, m, h;
+  h = '<div class="fila"><button class="cab2" style="flex:1;min-width:0" data-ab="' + esc(l.id) + '"><span class="crece" style="pointer-events:none"><b>' + esc(l.producto) + '</b><span class="m" style="display:block">' + l.cantidad + ' &times; ' + (n ? '<span class="viejo">' + money(l.precio) + '</span> <b style="color:#166534">' + money(n) + '</b>' : money(l.precio)) +
+      (q ? ' &middot; <span class="mal-t">se quedan ' + (l.cantidad - q) + '</span>' : '') + '</span></span><b style="pointer-events:none">' + money(queda(l) - rebaja(l)) + '</b></button>' + (q < l.cantidad ? '<button class="lapiz" data-lp="' + esc(l.id) + '" aria-label="Cambiar precio">&#9999;&#65039;</button>' : '') + '</div>';
+  if(q < l.cantidad && (LAPIZ === l.id || precioMal(l))) h += '<label for="lp">Precio nuevo de cada uno</label><div class="dos" style="margin-top:0"><input id="lp" inputmode="decimal" autocomplete="off" placeholder="Antes ' + money(l.precio) + '" data-lv="' + esc(l.id) + '" value="' + esc(E.pre[l.id]) + '"><button class="gris" data-lq="' + esc(l.id) + '">Dejar ' + money(l.precio) + '</button></div>' +
+      (precioMal(l) ? '<div class="mal-t" style="margin-top:6px">Tiene que ser menor que ' + money(l.precio) + '.</div>' : '');
   if(ABIERTO === l.id || q) for(i=0;i<MOT.length;i++){ m = MOT[i][0];
     if(ABIERTO !== l.id && !c[m]) continue;
     h += '<div class="paso"><span class="crece">' + MOT[i][1] + '</span><button data-me="' + esc(l.id) + '|' + m + '">&minus;</button><input inputmode="numeric" data-mi="' + esc(l.id) + '|' + m + '" value="' + (c[m] || 0) + '"><button data-ma="' + esc(l.id) + '|' + m + '">+</button></div>';
@@ -333,19 +345,26 @@ function hLin(l){
   }
   return h;
 }
-function pintaLin(){ var h = '', i, l; for(i=0;i<F.lineas.length;i++){ l = F.lineas[i]; h += '<div class="ln' + (quitados(l.id) ? ' mov' : '') + '" id="l-' + esc(l.id) + '">' + hLin(l) + '</div>'; } $('eLin').innerHTML = h; }
+function pintaLin(){ var h = '', i, l; for(i=0;i<F.lineas.length;i++){ l = F.lineas[i]; h += '<div class="ln' + (quitados(l.id) || bajado(l) ? ' mov' : '') + '" id="l-' + esc(l.id) + '">' + hLin(l) + '</div>'; } $('eLin').innerHTML = h; }
 function lin(id){ for(var i=0;i<F.lineas.length;i++) if(F.lineas[i].id === id) return F.lineas[i]; return null; }
-function repinta(id){ var e = $('l-' + id), l = lin(id); if(e && l){ e.innerHTML = hLin(l); e.className = 'ln' + (quitados(id) ? ' mov' : ''); } }
+function repinta(id){ var e = $('l-' + id), l = lin(id); if(e && l){ e.innerHTML = hLin(l); e.className = 'ln' + (quitados(id) || bajado(l) ? ' mov' : ''); } }
 $('eLin').onclick = function(ev){
   var e = ev.target, v, c, antes;
+  if((v = e.getAttribute('data-lp'))){ antes = LAPIZ; LAPIZ = antes === v ? '' : v; if(antes) repinta(antes); repinta(v); if(LAPIZ && $('lp')) $('lp').focus(); return; }
+  if((v = e.getAttribute('data-lq'))){ delete E.pre[v]; LAPIZ = ''; repinta(v); cuadra(); return; }
   if((v = e.getAttribute('data-ab'))){ antes = ABIERTO; ABIERTO = antes === v ? '' : v; if(antes) repinta(antes); repinta(v); return; }
   if((v = e.getAttribute('data-ma'))){ v = v.split('|'); if(quitados(v[0]) + 1 > lin(v[0]).cantidad) return; c = E.cam[v[0]] = E.cam[v[0]] || {}; c[v[1]] = (c[v[1]] || 0) + 1; }
   else if((v = e.getAttribute('data-me'))){ v = v.split('|'); c = E.cam[v[0]]; if(!c || !c[v[1]]) return; c[v[1]]--; if(!c[v[1]]) delete c[v[1]]; }
   else return;
   repinta(v[0]); cuadra();
 };
+$('eLin').addEventListener('input', function(ev){ var v = ev.target.getAttribute('data-lv'); if(v){ E.pre[v] = ev.target.value; cuadra(); } });
 $('eLin').addEventListener('change', function(ev){
-  var v = ev.target.getAttribute('data-mi'), c, n; if(!v) return;
+  var v = ev.target.getAttribute('data-mi'), c, n;
+  if((c = ev.target.getAttribute('data-lv'))){ if(!ev.target.value.replace(/\s/g, '')) delete E.pre[c]; cuadra();
+    /* Con espera: si repinta ya, se pierde el toque al boton de junto. */
+    setTimeout(function(){ if(!E) return; if(LAPIZ === c) LAPIZ = ''; repinta(c); }, 250); return; }
+  if(!v) return;
   v = v.split('|'); c = E.cam[v[0]] = E.cam[v[0]] || {}; delete c[v[1]];
   n = Math.min(Math.max(0, Math.floor(num(ev.target.value))), Math.floor(lin(v[0]).cantidad - quitados(v[0])));
   if(n > 0) c[v[1]] = n;
@@ -375,11 +394,13 @@ function pintaPag(){
 $('eForma').onclick = function(ev){ var v = ev.target.getAttribute('data-fo'); if(v){ E.forma = v; pintaPag(); } };
 oyePagos('ePag', function(){ return E.pagos; }, function(){ cuadra(); }, function(){ pintaPag(); });
 function cuadra(){
-  var c = cuentas(), m;
+  var c = cuentas(), m = '', i;
   $('eTot').innerHTML = '<div style="margin-top:14px"><div class="ren"><span class="crece">Factura</span><b>' + money(F.total) + '</b></div>' +
-    (c.dev ? '<div class="ren"><span class="crece">No se qued&oacute;</span><b>' + money(-c.dev) + '</b></div>' : '') + (c.cre ? '<div class="ren"><span class="crece">Cr&eacute;dito</span><b>' + money(-c.cre) + '</b></div>' : '') +
+    (c.dev ? '<div class="ren"><span class="crece">No se qued&oacute;</span><b>' + money(-c.dev) + '</b></div>' : '') + (c.reb ? '<div class="ren"><span class="crece">Bajaste precios</span><b>' + money(-c.reb) + '</b></div>' : '') + (c.cre ? '<div class="ren"><span class="crece">Cr&eacute;dito</span><b>' + money(-c.cre) + '</b></div>' : '') +
     '<div class="tot"><span class="crece">Debe pagar</span><span>' + money(c.pagar) + '</span></div></div>';
-  if(c.pagar < 0) m = 'El cr&eacute;dito es m&aacute;s que la factura.';
+  for(i=0;i<F.lineas.length;i++) if(precioMal(F.lineas[i])) m = 'Revisa el precio nuevo de ' + esc(F.lineas[i].producto) + '.';
+  if(m){}
+  else if(c.pagar < 0) m = 'El cr&eacute;dito es m&aacute;s que la factura.';
   else if(E.forma === 'pendiente') m = c.pagar ? '' : 'No queda nada pendiente. Escoge "Pag&oacute;".';
   else m = pagosMal(E.pagos, c.pagar);
   $('cuadre').className = m ? '' : 'ok';
@@ -414,7 +435,7 @@ document.addEventListener('change', function(ev){
       if(ref[0] === 'c' && E){ E.fcam[ref[1]] = id; repinta(ref[1]); }
       else if(ref[0] === 'r' && E && E.cred[ref[1]]){ E.cred[ref[1]].foto = id; pintaCre(); }
       else if(ref[0] === 'p'){ if(C){ C.pagos[ref[1]].foto = id; pintaCob(); } else if(E && E.pagos[ref[1]]){ E.pagos[ref[1]].foto = id; pintaPag(); } }
-      else if(ref[0] === 'd' && DEP){ DEP.foto = id; pintaDinero(); }
+      else if(ref[0] === 'd' && DEP){ DEP.foto = id; guardaDep(); pintaDinero(); }
       guardaE();
     });
   });
@@ -428,15 +449,16 @@ function meteCola(x, div){
   COLA.pop(); mal(div, 'El tel&eacute;fono no dej&oacute; guardar. No la des por hecha: av&iacute;sale a la oficina.'); return false;
 }
 $('bCierra').onclick = function(){
-  var m = cuadra(), i, l, c, cam = [], cre = [], mt, f = [];
+  var m = cuadra(), i, l, c, cam = [], cre = [], pre = [], mt;
   if(!m) for(i=0;i<E.cred.length;i++){ c = E.cred[i]; if(!(num(c.cantidad) > 0)) m = 'Escribe cu&aacute;nto es el cr&eacute;dito, o qu&iacute;talo.'; else if(!c.foto) m = 'Falta la foto del cr&eacute;dito.'; }
   if(!m && !E.recibio.replace(/\s/g,'')) m = 'Escribe el nombre de quien recibe.';
   if(!m && TRAZO < 5) m = 'Falta la firma.';
   if(m){ mal('eMal', m); return; }
   for(i=0;i<F.lineas.length;i++){ l = F.lineas[i]; c = E.cam[l.id] || {}; for(mt in c) if(c[mt]) cam.push({linea: l.id, motivo: mt, cantidad: c[mt], foto: mt === 'danado' && E.fcam[l.id] ? E.fcam[l.id] : ''}); }
+  for(i=0;i<F.lineas.length;i++) if((c = bajado(F.lineas[i]))) pre.push({linea: F.lineas[i].id, precio: c});
   for(i=0;i<E.cred.length;i++){ c = E.cred[i]; cre.push({tipo: c.tipo, motivo: c.motivo, cantidad: r2(num(c.cantidad)), detalle: c.detalle, foto: c.foto}); }
   if(!meteCola({tipo: 'cierra', de: F.id, id: E.id, cliente: F.cliente, numero: F.numero, debe: cuentas().pagar, p: {id: E.id, factura_id: F.id, forma: E.forma, recibio: E.recibio, nota: E.nota,
-    firma: $('firma').toDataURL('image/png'), hecho: new Date().toISOString(), cambios: cam, creditos: cre, pagos: E.forma === 'pago' ? pagosListos(E.pagos) : []}}, 'eMal')) return;
+    firma: $('firma').toDataURL('image/png'), hecho: new Date().toISOString(), cambios: cam, precios: pre, creditos: cre, pagos: E.forma === 'pago' ? pagosListos(E.pagos) : []}}, 'eMal')) return;
   delete BORR[F.id]; pon(k('borr'), BORR); E = null; F = null;
   cierraHojas(); dice('&#10003; Entrega guardada.'); pintaTodo(); window.scrollTo(0, 0); sube();
 };
@@ -498,7 +520,7 @@ function losDatos(x){
   var fn, a, p;
   if(x.tipo === 'cierra'){ p = JSON.parse(JSON.stringify(x.p)); p.cambios = conRutas(x, p.cambios); p.creditos = conRutas(x, p.creditos); p.pagos = conRutas(x, p.pagos); fn = 'gd_entrega_cierra'; a = {p: p}; }
   else if(x.tipo === 'cobra'){ fn = 'gd_entrega_cobra'; a = {p_cobro: x.id, p_entrega: x.de, p_pagos: conRutas(x, x.p)}; }
-  else { fn = 'gd_entrega_deposita'; a = {p_id: x.id, p_pagos: x.p.pagos, p_cantidad: x.p.cantidad, p_foto: ruta(x, x.p.foto)}; }
+  else { fn = 'gd_entrega_deposita'; a = {p_id: x.id, p_pagos: x.p.pagos, p_cantidad: x.p.cantidad, p_foto: ruta(x, x.p.foto), p_hecho: x.creado}; }
   pide('POST', '/rest/v1/rpc/' + fn, a, function(st, d){
     if(st === 200 && d && d.ok){
       for(var i=0;i<COLA.length;i++) if(COLA[i].id === x.id){ COLA.splice(i, 1); break; }
@@ -530,7 +552,7 @@ function pintaEnt(){
          (f.regresada ? '<span class="et ro">Te la regresaron</span> ' : '') + (BORR[f.id] && !f.regresada ? '<span class="et am">A medias</span> ' : '') + (s ? '<span class="et ro">Debe ' + money(s) + '</span>' : '') + '</button>'; }
   h = '<div class="tot"><span class="crece">Por entregar</span><span>' + n + '</span></div>' + (h || '<p>No tienes entregas. La oficina te las pasa desde el panel.</p>');
   for(i=0;i<D.hechas.length;i++){ f = D.hechas[i]; g += '<div class="venta"><div class="fila"><b class="crece">' + esc(f.cliente) + '</b><b>' + money(f.a_pagar) + '</b></div><div class="m">Factura ' + esc(f.numero) + ' &middot; ' + cuando(f.hecho) +
-      (Number(f.devuelto) ? '<br>No se qued&oacute; ' + money(f.devuelto) : '') + (Number(f.credito) ? '<br>Cr&eacute;dito ' + money(f.credito) : '') + '</div>' +
+      (Number(f.devuelto) ? '<br>No se qued&oacute; ' + money(f.devuelto) : '') + (Number(f.rebaja) ? '<br>Bajaste precios ' + money(f.rebaja) : '') + (Number(f.credito) ? '<br>Cr&eacute;dito ' + money(f.credito) : '') + '</div>' +
       (f.forma === 'pendiente' && !f.cobrada_el ? '<span class="et ro">Pendiente de pago</span> ' : '<span class="et">Pagada</span> ') + (f.estado === 'por_aprobar' ? '<span class="et am">La oficina la revisa</span>' : '') + '</div>'; }
   $('s-entregas').innerHTML = h + (g ? '<h3>Ya entregadas</h3>' + g : '');
 }
@@ -542,8 +564,9 @@ $('s-entregas').onclick = function(ev){
   v = e.getAttribute('data-co'); if(SUBIENDO) return;
   for(i=0;i<COLA.length;i++) if(COLA[i].tipo === 'cierra' && COLA[i].de === v){ x = COLA[i]; COLA.splice(i, 1); break; }
   if(!x) return;
-  var b = {id: x.id, factura_id: v, cam: {}, fcam: {}, cred: x.p.creditos, pagos: x.p.pagos.length ? x.p.pagos : [pagoNuevo()], forma: x.p.forma, recibio: x.p.recibio, nota: x.p.nota}, c;
+  var b = {id: x.id, factura_id: v, cam: {}, pre: {}, fcam: {}, cred: x.p.creditos, pagos: x.p.pagos.length ? x.p.pagos : [pagoNuevo()], forma: x.p.forma, recibio: x.p.recibio, nota: x.p.nota}, c;
   for(i=0;i<x.p.cambios.length;i++){ c = x.p.cambios[i]; (b.cam[c.linea] = b.cam[c.linea] || {})[c.motivo] = c.cantidad; if(c.foto) b.fcam[c.linea] = c.foto; }
+  for(i=0;i<(x.p.precios || []).length;i++) b.pre[x.p.precios[i].linea] = String(x.p.precios[i].precio);
   BORR[v] = b; pon(k('borr'), BORR); guardaCola(); $('aviso').style.display = 'none'; pintaPend(); pintaEnt(); abreEnt(v);
 };
 function pintaDeb(){
@@ -561,35 +584,54 @@ function sinDepositar(){ var r = [], i, j, x, u = {}; for(i=0;i<COLA.length;i++)
   for(i=0;i<D.pagos.length;i++) if(!u[D.pagos[i].id]) r.push(D.pagos[i]);
   for(i=0;i<COLA.length;i++){ x = COLA[i]; if(x.tipo === 'deposita') continue; var l = x.tipo === 'cierra' ? x.p.pagos : x.p; for(j=0;j<l.length;j++){ var y = false, z; for(z=0;z<r.length;z++) if(r[z].id === l[j].id) y = true; if(!y) r.push({id: l[j].id, cliente: x.cliente, numero: x.numero, forma: l[j].forma, cantidad: l[j].cantidad, referencia: l[j].referencia, falta: 1}); } }
   return r; }
+/* Se guarda en el telefono: del camion al banco la pagina se puede cerrar. */
+function guardaDep(){ pon(k('dep'), DEP); }
+function marcados(){ var l = sinDepositar(), r = [], i; for(i=0;i<l.length;i++) if(DEP.sel[l[i].id] && !l[i].falta) r.push(l[i]); return r; }
+function hGrupo(l, forma, titulo){
+  var h = '', i, p, t = 0, n = 0;
+  for(i=0;i<l.length;i++){ p = l[i]; if(p.forma !== forma) continue;
+    var on = DEP && DEP.sel[p.id] && !p.falta; if(!DEP || on){ t += Number(p.cantidad); n++; }
+    h += '<label class="ren" style="margin:0;font-weight:400;align-items:center">' + (DEP ? '<input type="checkbox" data-ds="' + esc(p.id) + '"' + (on ? ' checked' : '') + (p.falta ? ' disabled' : '') + '>' : '') +
+         '<span class="crece">' + (p.referencia ? '<b>#' + esc(p.referencia) + '</b> &middot; ' : '') + esc(p.cliente) + '<br><small>Factura ' + esc(p.numero) + (p.falta ? ' &middot; <span class="mal-t">falta subirlo</span>' : '') + '</small></span><b>' + money(p.cantidad) + '</b></label>'; }
+  return h ? '<div class="ln"><div class="fila" style="font-size:19px"><b class="crece">' + titulo + (forma === 'efectivo' ? '' : ' (' + n + ')') + '</b><b>' + money(t) + '</b></div>' + h + '</div>' : '';
+}
 function pintaDinero(){
-  var l = sinDepositar(), i, p, s = {efectivo:0, cheque:0, money_order:0}, h = '', t = 0, el = 0, n = 0, falta = 0;
-  for(i=0;i<l.length;i++){ p = l[i]; s[p.forma] += Number(p.cantidad); t += Number(p.cantidad); if(p.falta) falta++;
-    var on = DEP && DEP.sel[p.id]; if(on){ el += Number(p.cantidad); n++; }
-    h += '<label class="ren" style="margin:0;font-weight:400;align-items:center">' + (DEP && !p.falta ? '<input type="checkbox" data-ds="' + esc(p.id) + '"' + (on ? ' checked' : '') + ' style="width:24px;height:24px;margin-right:10px;flex:none">' : '') +
-         '<span class="crece">' + esc(p.cliente) + '<br><small>Factura ' + esc(p.numero) + ' &middot; ' + NPAGO[p.forma] + (p.referencia ? ' #' + esc(p.referencia) : '') + (p.falta ? ' &middot; falta subirlo' : '') + '</small></span><b>' + money(p.cantidad) + '</b></label>'; }
-  h = '<div class="tot"><span class="crece">Traes sin depositar</span><span>' + money(t) + '</span></div><div class="ren"><span class="crece">Efectivo</span><b>' + money(s.efectivo) + '</b></div><div class="ren"><span class="crece">Cheques</span><b>' + money(s.cheque) + '</b></div><div class="ren"><span class="crece">Money orders</span><b>' + money(s.money_order) + '</b></div>' + (l.length ? '<h3>De qui&eacute;n es</h3>' + h : '');
-  if(DEP){
-    h += '<div class="tot"><span class="crece">Vas a depositar</span><span id="dSel">' + money(el) + '</span></div><label for="dCan">&iquest;Cu&aacute;nto dice el recibo del banco?</label><input id="dCan" inputmode="decimal" autocomplete="off" value="' + esc(DEP.cantidad) + '">' +
-         hFoto('d|0', DEP.foto, 'Foto del recibo') + '<div class="aviso mal" id="dMal" style="margin:10px 0 0"></div><button class="verde ancho" id="bDep">Guardar dep&oacute;sito</button><button class="gris ancho" id="bDepNo">Cancelar</button>';
-  } else if(l.length > falta) h += '<button class="verde ancho" id="bDepSi" style="margin-top:16px">Ya deposit&eacute;</button>';
+  var l = sinDepositar(), i, d, t = 0, h, falta = 0, g;
+  for(i=0;i<l.length;i++){ t += Number(l[i].cantidad); if(l[i].falta) falta++; }
+  g = hGrupo(l, 'efectivo', 'Efectivo') + hGrupo(l, 'cheque', 'Cheques') + hGrupo(l, 'money_order', 'Money orders');
+  if(DEP && DEP.paso === 2){
+    h = '<div class="tot"><span class="crece">Llevaste al banco</span><span>' + money(sumaPagos(marcados())) + '</span></div><label for="dCan">&iquest;Cu&aacute;nto dice el recibo del banco?</label><input id="dCan" inputmode="decimal" autocomplete="off" value="' + esc(DEP.cantidad) + '">' +
+        hFoto('d|0', DEP.foto, 'Foto del recibo (obligatoria)') + '<div class="aviso mal" id="dMal" style="margin:10px 0 0"></div><button class="verde ancho" id="bDep">Guardar dep&oacute;sito</button><button class="gris ancho" id="bDepAt">Atr&aacute;s</button>';
+  } else if(DEP){
+    h = '<h3 style="margin-top:6px">Para la hoja del banco</h3>' + (falta ? '<div class="debe">Hay ' + falta + (falta === 1 ? ' pago que no ha' : ' pagos que no han') + ' subido. Busca se&ntilde;al antes de ir al banco.</div>' : '') + g +
+        '<div class="tot"><span class="crece">Total a depositar</span><span>' + money(sumaPagos(marcados())) + '</span></div><p class="m">Desmarca lo que no vayas a depositar hoy.</p><div class="aviso mal" id="dMal" style="margin:10px 0 0"></div>' +
+        '<button class="verde ancho" id="bDepYa">Ya deposit&eacute;</button><button class="gris ancho" id="bDepNo">Cancelar</button>';
+  } else {
+    h = '<div class="tot"><span class="crece">Traes sin depositar</span><span>' + money(t) + '</span></div>' + (l.length ? '<button class="verde ancho" id="bDepSi" style="margin:0 0 6px">Depositar</button>' : '<p>No traes dinero por depositar.</p>') + g;
+    for(i=0, d = '';i<(D.depositos || []).length;i++){ var x = D.depositos[i];
+      d += '<div class="venta"><div class="fila"><span class="crece">' + cuando(x.creado) + '</span><b>' + money(x.cantidad) + '</b></div><span class="et ' + (x.anulado ? 'ro' : x.listo ? '' : 'am') + '">' + (x.anulado ? 'La oficina te lo regres&oacute;: ' + esc(x.motivo) : x.listo ? 'Registrado' : 'La oficina lo revisa') + '</span></div>'; }
+    if(d) h += '<h3>Tus dep&oacute;sitos</h3>' + d;
+  }
   $('s-dinero').innerHTML = h;
 }
 $('s-dinero').onclick = function(ev){
-  var e = ev.target, l, i, s = 0, n = [], m = '', d, v;
-  if(e.id === 'bDepSi'){ DEP = {id: uuid(), sel: {}, cantidad: '', foto: '', ok: ''}; l = sinDepositar(); for(i=0;i<l.length;i++) if(!l[i].falta) DEP.sel[l[i].id] = 1; pintaDinero(); }
-  else if(e.id === 'bDepNo'){ DEP = null; pintaDinero(); }
-  else if((v = e.getAttribute('data-ds'))){ if(e.checked) DEP.sel[v] = 1; else delete DEP.sel[v]; l = sinDepositar(); for(i=0;i<l.length;i++) if(DEP.sel[l[i].id]) s += Number(l[i].cantidad); $('dSel').innerHTML = money(s); }
+  var e = ev.target, l, i, s, n = [], m = '', d, v;
+  if(e.id === 'bDepSi'){ DEP = {id: uuid(), paso: 1, sel: {}, cantidad: '', foto: '', ok: ''}; l = sinDepositar(); for(i=0;i<l.length;i++) if(!l[i].falta) DEP.sel[l[i].id] = 1; guardaDep(); pintaDinero(); window.scrollTo(0, 0); }
+  else if(e.id === 'bDepNo'){ DEP = null; guardaDep(); pintaDinero(); }
+  else if(e.id === 'bDepAt'){ DEP.paso = 1; guardaDep(); pintaDinero(); }
+  else if(e.id === 'bDepYa'){ if(!marcados().length){ mal('dMal', 'Marca qu&eacute; depositaste.'); return; } DEP.paso = 2; guardaDep(); pintaDinero(); window.scrollTo(0, 0); }
+  else if((v = e.getAttribute('data-ds'))){ if(e.checked) DEP.sel[v] = 1; else delete DEP.sel[v]; guardaDep(); pintaDinero(); }
   else if(e.id === 'bDep'){
-    l = sinDepositar(); for(i=0;i<l.length;i++) if(DEP.sel[l[i].id] && !l[i].falta){ s += Number(l[i].cantidad); n.push(l[i].id); }
+    l = marcados(); s = sumaPagos(l); for(i=0;i<l.length;i++) n.push(l[i].id);
     v = r2(num(DEP.cantidad)); d = r2(v - s);
-    if(!n.length) m = 'Marca qu&eacute; depositaste.'; else if(!(v > 0)) m = 'Escribe cu&aacute;nto dice el recibo.'; else if(!DEP.foto) m = 'Falta la foto del recibo.';
-    else if(d && DEP.ok !== n.join() + v){ DEP.ok = n.join() + v; m = 'No cuadra: ' + (d < 0 ? 'faltan ' : 'sobran ') + money(Math.abs(d)) + '. Revisa lo marcado. Si el recibo de verdad dice eso, toca Guardar otra vez y la oficina lo ver&aacute;.'; }
+    if(!n.length) m = 'Toca Atr&aacute;s y marca qu&eacute; depositaste.'; else if(!(v > 0)) m = 'Escribe cu&aacute;nto dice el recibo.'; else if(!DEP.foto) m = 'Falta la foto del recibo.';
+    else if(d && DEP.ok !== n.join() + v){ DEP.ok = n.join() + v; m = 'No cuadra: ' + (d < 0 ? 'faltan ' : 'sobran ') + money(Math.abs(d)) + '. Toca Atr&aacute;s y revisa lo marcado. Si el recibo de verdad dice eso, toca Guardar otra vez y la oficina lo ver&aacute;.'; }
     if(m){ mal('dMal', m); return; }
     if(!meteCola({tipo: 'deposita', de: DEP.id, id: DEP.id, p: {pagos: n, cantidad: v, foto: DEP.foto}}, 'dMal')) return;
-    DEP = null; dice('&#10003; Dep&oacute;sito guardado.'); pintaDinero(); window.scrollTo(0, 0); sube();
+    DEP = null; guardaDep(); dice('&#10003; Dep&oacute;sito guardado.'); pintaDinero(); window.scrollTo(0, 0); sube();
   }
 };
-$('s-dinero').onkeyup = $('s-dinero').oninput = $('s-dinero').onchange = function(ev){ if(ev.target.id === 'dCan' && DEP) DEP.cantidad = ev.target.value; };
+$('s-dinero').onkeyup = $('s-dinero').oninput = $('s-dinero').onchange = function(ev){ if(ev.target.id === 'dCan' && DEP){ DEP.cantidad = ev.target.value; guardaDep(); mal('dMal', ''); } };
 
 function trae(){
   pide('POST', '/rest/v1/rpc/gd_entrega_mias', {}, function(st, d){

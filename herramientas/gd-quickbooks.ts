@@ -8,8 +8,10 @@
 //      el ensayo. Manuel y Helen lo pidieron el 26 de octubre de 2026.
 //    - Desde el 30 de diciembre de 2026 (ENTREGAS) tambien, y solo con una
 //      entrega aprobada por la oficina: baja los renglones de ESA factura,
-//      crea su credit memo y lo aplica a esa factura (pago de $0). No borra
-//      documentos ni registra dinero recibido.
+//      crea su credit memo y lo aplica a esa factura (pago de $0).
+//    - Desde el 31 de diciembre de 2026, y solo cuando la oficina lo aprieta
+//      despues de ver el recibo: registra los pagos de UN deposito que hizo
+//      Ariel y crea su Bank Deposit. Nunca borra documentos.
 //    - Manuel puede cortarla cuando quiera, sin pedirmelo a mi:
 //      desde el panel ("Desconectar") o desde su propia cuenta de Intuit.
 //
@@ -766,7 +768,8 @@ const renglones = (inv: Record<string, any>) => (inv.Line ?? []).filter((l: any)
 function paraEntregar(inv: Record<string, any>) {
   const lineas = renglones(inv).map((l: any) => ({
     id: String(l.Id),
-    producto: limpia(l.Description || l.SalesItemLineDetail?.ItemRef?.name || "Producto").slice(0, 160),
+    // Hay renglones cuya descripcion es solo el codigo de barras: ahi va el nombre.
+    producto: limpia((/^\s*\d{6,14}\s*$/.test(l.Description ?? "") ? l.SalesItemLineDetail?.ItemRef?.name : "") || l.Description || l.SalesItemLineDetail?.ItemRef?.name || "Producto").slice(0, 160),
     cantidad: Number(l.SalesItemLineDetail?.Qty ?? 1),
     precio: Number(l.SalesItemLineDetail?.UnitPrice ?? l.Amount),
     importe: c2(l.Amount),
@@ -787,24 +790,27 @@ const ARTICULO_CREDITO: Record<string, string> = {
 async function aplicaEntrega(token: string, realm: string, e: Record<string, any>) {
   const f = e.gd_entrega_facturas;
   const marca = `Entrega ${e.id}`;
-  const meta = c2(Number(e.original) - Number(e.devuelto));
+  const meta = c2(Number(e.original) - Number(e.devuelto) - Number(e.rebaja ?? 0));
+  const precios = (e.gd_entrega_precios ?? []) as Record<string, any>[];
   let inv = await traeFactura(token, realm, f.qb_id);
 
-  // 1. la factura: bajar lo que no se quedo
-  if (Number(e.devuelto) > 0 && !e.qb_factura_ok) {
+  // 1. la factura: bajar lo que no se quedo y los precios que se cambiaron
+  if ((Number(e.devuelto) > 0 || precios.length) && !e.qb_factura_ok) {
     if (c2(inv.TotalAmt) !== meta) {
       if (c2(inv.TotalAmt) !== c2(e.original)) {
         throw new Error(`La factura ${f.numero} ya no esta como cuando se entrego: ahora dice $${c2(inv.TotalAmt).toFixed(2)} y era de $${c2(e.original).toFixed(2)}. Revisala en QuickBooks.`);
       }
       const quita = new Map<string, number>();
       for (const c of e.gd_entrega_cambios) quita.set(c.linea, (quita.get(c.linea) ?? 0) + Number(c.cantidad));
+      const nuevo = new Map<string, number>(precios.map((x) => [String(x.linea), Number(x.nuevo)]));
+      const tocados = new Set([...quita.keys(), ...nuevo.keys()]);
       const era = new Map<string, any>((f.lineas ?? []).map((l: any) => [String(l.id), l]));
       const nuevas: any[] = [];
       let vistos = 0;
       for (const l of (inv.Line ?? []) as any[]) {
         if (l.DetailType === "SubTotalLineDetail") continue;
-        const q = quita.get(String(l.Id));
-        if (!q) { nuevas.push(l); continue; }
+        if (!tocados.has(String(l.Id))) { nuevas.push(l); continue; }
+        const q = quita.get(String(l.Id)) ?? 0;
         const o = era.get(String(l.Id));
         const cant = Number(l.SalesItemLineDetail?.Qty ?? 1);
         if (!o || cant !== Number(o.cantidad) || c2(l.Amount) !== c2(o.importe)) {
@@ -812,15 +818,17 @@ async function aplicaEntrega(token: string, realm: string, e: Record<string, any
         }
         vistos++;
         const queda = cant - q;
-        if (queda > 0) nuevas.push({ ...l, Amount: c2(queda * Number(o.precio)), SalesItemLineDetail: { ...l.SalesItemLineDetail, Qty: queda, UnitPrice: Number(o.precio) } });
+        const precio = nuevo.get(String(l.Id)) ?? Number(o.precio);
+        if (queda > 0) nuevas.push({ ...l, Amount: c2(queda * precio), SalesItemLineDetail: { ...l.SalesItemLineDetail, Qty: queda, UnitPrice: precio } });
       }
-      if (vistos !== quita.size) throw new Error(`En la factura ${f.numero} ya no estan todos los renglones. Revisala en QuickBooks.`);
+      if (vistos !== tocados.size) throw new Error(`En la factura ${f.numero} ya no estan todos los renglones. Revisala en QuickBooks.`);
       if (!nuevas.some((l) => l.DetailType === "SalesItemLineDetail")) {
         // QuickBooks no acepta una factura vacia: se queda un renglon en cero.
         const l = renglones(inv)[0];
         nuevas.push({ ...l, Amount: 0, SalesItemLineDetail: { ...l.SalesItemLineDetail, Qty: 0 } });
       }
-      const detalle = e.gd_entrega_cambios.map((c: any) => `-${c.cantidad} ${c.producto} (${NOMBRE_MOTIVO[c.motivo]})`).join("; ");
+      const detalle = [...e.gd_entrega_cambios.map((c: any) => `-${c.cantidad} ${c.producto} (${NOMBRE_MOTIVO[c.motivo]})`),
+        ...precios.map((x) => `${x.producto}: precio de $${Number(x.antes)} a $${Number(x.nuevo)}`)].join("; ");
       const nota = `${inv.PrivateNote ? inv.PrivateNote + "\n" : ""}${marca}: era de $${c2(e.original).toFixed(2)}. ${detalle}`.slice(0, 3900);
       await qb(token, realm, "invoice?include=enhancedAllCustomFields", { ...inv, Line: nuevas, PrivateNote: nota });
       inv = await traeFactura(token, realm, f.qb_id);
@@ -890,6 +898,90 @@ async function aplicaEntrega(token: string, realm: string, e: Record<string, any
   // Puede ser menos si la oficina ya registro el pago; nunca mas.
   if (c2(inv.Balance) > c2(e.a_pagar)) throw new Error(`La factura ${f.numero} quedo debiendo $${c2(inv.Balance).toFixed(2)} y debia ser $${c2(e.a_pagar).toFixed(2)}. Revisala.`);
   return { total: c2(inv.TotalAmt), saldo: c2(inv.Balance), credito: credito?.DocNumber ?? null };
+}
+
+// ---------- el deposito de Ariel: los pagos y su Bank Deposit (31/dic/2026) ----------
+// Todo se revisa ANTES de escribir lo primero. Si se corta a la mitad, al
+// repetir se busca lo ya hecho por su marca: nunca se registra dos veces.
+const BANCO_DEPOSITO = "1699"; // Alpine Bank General (1699)
+const METODO: Record<string, string[]> = { efectivo: ["cash", "efectivo"], cheque: ["check", "cheque"], money_order: ["money order"] };
+const dinero = (n: unknown) => `$${c2(n).toFixed(2)}`;
+const masDias = (f: string, d: number) => new Date(Date.parse(f + "T12:00:00Z") + d * 86400000).toISOString().slice(0, 10);
+
+async function aplicaDeposito(token: string, realm: string, d: Record<string, any>) {
+  const marca = `Deposito ${d.id}`;
+  const pagos = ((d.gd_entrega_pagos ?? []) as Record<string, any>[]).filter((p) => !p.anulado);
+  const suma = c2(pagos.reduce((s, p) => s + Number(p.cantidad), 0));
+  if (!pagos.length) throw new Error("Ese deposito no tiene pagos.");
+  if (suma !== c2(d.cantidad)) throw new Error(`No cuadra: los pagos suman ${dinero(suma)} y el recibo dice ${dinero(d.cantidad)}.`);
+  const fac = (p: Record<string, any>) => p.gd_entregas.gd_entrega_facturas;
+  const faltan = [...new Set(pagos.filter((p) => p.gd_entregas.estado !== "aprobada" || !["nada", "lista"].includes(p.gd_entregas.qb_estado)).map((p) => fac(p).numero))];
+  if (faltan.length) throw new Error(`Primero aprueba estas entregas en "Por revisar": ${faltan.join(", ")}.`);
+
+  const pide = async (tipo: string, donde = "", max = 1000) =>
+    ((await qb(token, realm, `query?query=${encodeURIComponent(`select * from ${tipo}${donde} maxresults ${max}`)}`)).QueryResponse?.[tipo] ?? []) as Record<string, any>[];
+  const cuentas = await pide("Account");
+  const sinDep = cuentas.filter((a) => a.AccountSubType === "UndepositedFunds");
+  const banco = cuentas.filter((a) => a.AccountType === "Bank" && String(a.Name).includes(BANCO_DEPOSITO));
+  if (sinDep.length !== 1) throw new Error("No encontre la cuenta Undeposited Funds en QuickBooks.");
+  if (banco.length !== 1) throw new Error(`No encontre la cuenta del banco ${BANCO_DEPOSITO} en QuickBooks.`);
+
+  const fecha = String(d.fecha).slice(0, 10);
+  const deps = (await pide("Deposit", ` where TxnDate >= '${masDias(fecha, -4)}' and TxnDate <= '${masDias(fecha, 10)}'`)).filter((x) => String(x.DepositToAccountRef?.value) === String(banco[0].Id));
+  let dep = deps.find((x) => String(x.PrivateNote ?? "").includes(marca)) ?? null;
+  const gemelo = deps.find((x) => !/Deposito [0-9a-f-]{36}/i.test(String(x.PrivateNote ?? "")) && c2(x.TotalAmt) === suma);
+  if (!dep && gemelo) throw new Error(`En QuickBooks ya hay un deposito de ${dinero(suma)} del ${gemelo.TxnDate}. Si es este mismo, marcalo como registrado a mano.`);
+
+  if (!dep) {
+    // 1. revisar todos los pagos sin escribir nada
+    const deCliente = new Map<string, Record<string, any>[]>();
+    const debe = new Map<string, number>();
+    const plan: { p: Record<string, any>; hecho: Record<string, any> | null }[] = [];
+    for (const p of pagos) {
+      const f = fac(p), cliente = String(f.cliente_qb).replace(/[^0-9]/g, "");
+      if (!deCliente.has(cliente)) deCliente.set(cliente, await pide("Payment", ` where CustomerRef = '${cliente}' orderby MetaData.CreateTime desc`, 200));
+      const hecho = deCliente.get(cliente)!.find((x) => String(x.PrivateNote ?? "").includes(`Pago ${p.id}`)) ?? null;
+      if (hecho && c2(hecho.TotalAmt) !== c2(p.cantidad)) throw new Error(`El pago de la factura ${f.numero} se cambio en QuickBooks. Revisalo.`);
+      if (!hecho) {
+        if (p.en_qb_el) throw new Error(`El pago de la factura ${f.numero} ya se habia registrado a mano. Termina este deposito a mano.`);
+        if (!debe.has(f.qb_id)) debe.set(f.qb_id, c2((await traeFactura(token, realm, f.qb_id)).Balance));
+        const queda = c2(debe.get(f.qb_id)! - Number(p.cantidad));
+        if (queda < 0) throw new Error(`La factura ${f.numero} debe ${dinero(debe.get(f.qb_id))} en QuickBooks y este pago es de ${dinero(p.cantidad)}. Quiza ya lo registraron a mano.`);
+        debe.set(f.qb_id, queda);
+      }
+      plan.push({ p, hecho });
+    }
+    // 2. los pagos, cada uno a SU factura
+    const metodos = await pide("PaymentMethod");
+    const lineas: Record<string, any>[] = [];
+    for (const { p, hecho } of plan) {
+      const f = fac(p);
+      let x = hecho;
+      if (!x) {
+        const antes = c2((await traeFactura(token, realm, f.qb_id)).Balance);
+        const m = metodos.find((y) => METODO[p.forma].includes(norm(limpia(y.Name))));
+        const dia = new Date(p.creado).toLocaleDateString("en-CA", { timeZone: "America/Denver" });
+        x = (await qb(token, realm, "payment", {
+          CustomerRef: { value: String(f.cliente_qb) }, TotalAmt: c2(p.cantidad), TxnDate: dia < fecha ? dia : fecha,
+          ...(m ? { PaymentMethodRef: { value: String(m.Id) } } : {}), ...(p.referencia ? { PaymentRefNum: String(p.referencia).slice(0, 21) } : {}),
+          DepositToAccountRef: { value: String(sinDep[0].Id) },
+          Line: [{ Amount: c2(p.cantidad), LinkedTxn: [{ TxnId: String(f.qb_id), TxnType: "Invoice" }] }],
+          PrivateNote: `Invoice ${f.numero} · Pago ${p.id}`,
+        })).Payment as Record<string, any>;
+        await base(`gd_entrega_pagos?id=eq.${p.id}`, { method: "PATCH", body: JSON.stringify({ qb_pago_id: String(x!.Id) }) });
+        const saldo = c2((await traeFactura(token, realm, f.qb_id)).Balance);
+        if (saldo !== c2(antes - Number(p.cantidad))) throw new Error(`El pago de la factura ${f.numero} se registro, pero la factura quedo debiendo ${dinero(saldo)} y debia ser ${dinero(antes - Number(p.cantidad))}. Revisala.`);
+      }
+      await base(`gd_entrega_pagos?id=eq.${p.id}`, { method: "PATCH", body: JSON.stringify({ qb_pago_id: String(x!.Id), en_qb_el: p.en_qb_el ?? new Date().toISOString() }) });
+      lineas.push({ Amount: c2(p.cantidad), Description: `Invoice ${f.numero}`, LinkedTxn: [{ TxnId: String(x!.Id), TxnType: "Payment", TxnLineId: "0" }] });
+    }
+    // 3. el Bank Deposit
+    dep = (await qb(token, realm, "deposit", { DepositToAccountRef: { value: String(banco[0].Id) }, TxnDate: fecha, PrivateNote: marca, Line: lineas })).Deposit as Record<string, any>;
+  }
+  await base(`gd_entrega_depositos?id=eq.${d.id}`, { method: "PATCH", body: JSON.stringify({ qb_deposito_id: String(dep!.Id) }) });
+  dep = (await qb(token, realm, `deposit/${encodeURIComponent(String(dep!.Id))}`)).Deposit as Record<string, any>;
+  if (c2(dep!.TotalAmt) !== suma) throw new Error(`El Bank Deposit quedo en ${dinero(dep!.TotalAmt)} y debia ser ${dinero(suma)}. Revisalo en QuickBooks.`);
+  return { total: suma, pagos: pagos.length, cuenta: String(banco[0].Name), fecha };
 }
 
 // ---------- las funciones de la base, con la sesion de quien llamo ----------
@@ -1356,12 +1448,42 @@ Deno.serve(async (req) => {
       try {
         if (faltanSecretos()) throw new Error("Faltan los secretos QB_CLIENT_ID y QB_CLIENT_SECRET en Supabase.");
         const { token, realm } = await accesoFresco();
-        const e = (await base(`gd_entregas?id=eq.${id}&select=*,gd_entrega_facturas(*),gd_entrega_cambios(*),gd_entrega_creditos(*)`))[0];
+        const e = (await base(`gd_entregas?id=eq.${id}&select=*,gd_entrega_facturas(*),gd_entrega_cambios(*),gd_entrega_creditos(*),gd_entrega_precios(*)`))[0];
         const r = await aplicaEntrega(token, realm, e);
         await base(`gd_entregas?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ qb_estado: "lista", qb_error: null }) });
         return json({ ok: true, ...r });
       } catch (e) {
         await base(`gd_entregas?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ qb_estado: "error", qb_error: String((e as Error).message ?? e).slice(0, 500) }) }).catch(() => {});
+        throw e;
+      }
+    }
+
+    // --- entregas: registrar un deposito que la oficina YA reviso ---
+    if (accion === "entrega_deposito") {
+      const id = String(cuerpo.deposito ?? "");
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ ok: false, error: "Falta el deposito." }, 400);
+      const viejo = new Date(Date.now() - 300000).toISOString();
+      const mio = await base(`gd_entrega_depositos?id=eq.${id}&anulado=eq.false&or=(qb_estado.in.(pendiente,error),and(qb_estado.eq.aplicando,qb_desde.lt.${viejo}))`,
+        { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ qb_estado: "aplicando", qb_desde: new Date().toISOString(), qb_error: null, revisado_por: usuario }) });
+      if (!mio?.length) {
+        const y = (await base(`gd_entrega_depositos?select=qb_estado,anulado&id=eq.${id}`))?.[0];
+        if (y?.qb_estado === "lista") return json({ ok: true, repetido: true });
+        return json({ ok: false, error: y?.anulado ? "Ese deposito se le regreso." : y ? "Se esta registrando. Espera un momento." : "No encontre ese deposito." }, 400);
+      }
+      try {
+        if (cuerpo.a_mano === true) {
+          await base(`gd_entrega_pagos?deposito_id=eq.${id}&en_qb_el=is.null`, { method: "PATCH", body: JSON.stringify({ en_qb_el: new Date().toISOString() }) });
+          await base(`gd_entrega_depositos?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ qb_estado: "lista", qb_error: "Registrado a mano" }) });
+          return json({ ok: true, a_mano: true });
+        }
+        if (faltanSecretos()) throw new Error("Faltan los secretos QB_CLIENT_ID y QB_CLIENT_SECRET en Supabase.");
+        const { token, realm } = await accesoFresco();
+        const d = (await base(`gd_entrega_depositos?id=eq.${id}&select=*,gd_entrega_pagos(*,gd_entregas(estado,qb_estado,gd_entrega_facturas(numero,cliente,cliente_qb,qb_id)))`))[0];
+        const r = await aplicaDeposito(token, realm, d);
+        await base(`gd_entrega_depositos?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ qb_estado: "lista", qb_error: null }) });
+        return json({ ok: true, ...r });
+      } catch (e) {
+        await base(`gd_entrega_depositos?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ qb_estado: "error", qb_error: String((e as Error).message ?? e).slice(0, 500) }) }).catch(() => {});
         throw e;
       }
     }

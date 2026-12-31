@@ -3677,7 +3677,7 @@ function eFalta(c){ return c.recibido_el && c.bueno + c.malo < c.cantidad && !c.
 function ePend(l, f){ var n = 0, i; for(i=0;i<l.length;i++) if(f(l[i])) n++; return n; }
 function ePinta(){
   if(!ED) return;
-  var h = '', m, n = {revisar: ED.revisar.length, regreso: ePend(ED.regreso, function(c){ return !c.recibido_el || eFalta(c) || (c.malo && !c.baja_el); }), dinero: ED.pagos.length, deben: ED.deben.length, asignar: ED.por_entregar.length},
+  var h = '', m, n = {revisar: ED.revisar.length, regreso: ePend(ED.regreso, function(c){ return !c.recibido_el || eFalta(c) || (c.malo && !c.baja_el); }), dinero: ED.pagos.length + ePend(ED.depositos, eDepFalta), deben: ED.deben.length, asignar: ED.por_entregar.length},
       N = {revisar:'Por revisar', regreso:'Regreso a bodega', dinero:'Dinero', deben:'Pendientes de pago', asignar:'Asignar', ajustes:'Ajustes'};
   if(EMSG){ h += '<div class="msg ' + (EBIEN ? 'bien' : 'mal') + '" style="display:block">' + EMSG + '</div>'; EMSG = ''; }
   h += '<div class="chips">'; for(m in N) h += '<button class="chip' + (m === EVER ? ' on' : '') + '" data-ev="' + m + '">' + N[m] + (n[m] ? ' (' + n[m] + ')' : '') + '</button>';
@@ -3691,7 +3691,9 @@ function eRevisar(){
   for(i=0;i<ED.revisar.length;i++){ e = ED.revisar[i];
     h += '<div class="card"><h3>' + cEsc(e.cliente) + ' &middot; ' + cEsc(e.numero) + '</h3><p class="ayuda">' + cEsc(e.quien) + ', ' + eCuando(e.hecho) + ' &middot; recibi&oacute; ' + cEsc(e.recibio) + '</p>' + eLn('Factura original', money(e.original));
     for(j=0;j<e.cambios.length;j++){ c = e.cambios[j]; h += eLn(cEsc(c.producto) + '<div class="meta">' + EMOT[c.motivo] + eFoto(c.foto) + '</div>', '&minus;' + c.cantidad, true); }
-    if(Number(e.devuelto)) h += eLn('Baja la factura', '&minus;' + money(e.devuelto), true);
+    for(j=0;j<e.precios.length;j++){ c = e.precios[j]; h += eLn(cEsc(c.producto) + '<div class="meta">Precio: de ' + money(c.antes) + ' a <b>' + money(c.nuevo) + '</b> &times; ' + Number(c.cantidad) + '</div>', '&minus;' + money(c.rebaja), true); }
+    if(e.precios.length > 1) h += eLn('Total de precios bajados', '&minus;' + money(e.rebaja), true);
+    if(Number(e.devuelto)) h += eLn('Total de lo que no se qued&oacute;', '&minus;' + money(e.devuelto), true);
     for(j=0;j<e.creditos.length;j++){ c = e.creditos[j]; h += eLn('Cr&eacute;dito: ' + ETIP[c.tipo] + (c.detalle ? ', ' + cEsc(c.detalle) : '') + '<div class="meta">' + EMOT[c.motivo] + eFoto(c.foto) + '</div>', '&minus;' + money(c.cantidad), true); }
     h += eLn(e.forma === 'pendiente' ? '<b>Queda debiendo</b>' : '<b>Pag&oacute;</b>', money(e.a_pagar));
     for(j=0;j<e.pagos.length;j++){ c = e.pagos[j]; h += eLn('<span class="meta">' + EPAG[c.forma] + (c.referencia ? ' #' + cEsc(c.referencia) : '') + eFoto(c.foto) + '</span>', '<span class="meta">' + money(c.cantidad) + '</span>'); }
@@ -3719,13 +3721,41 @@ function eRegreso(){
   if(y) h += '<h2>Ya recibido</h2><div class="card">' + y + '</div>';
   return h;
 }
+function eDepFalta(d){ return !d.anulado && d.qb_estado !== 'lista'; }
+function eDia(x){ var p = x.split('-'); return Number(p[2]) + '/' + Number(p[1]) + '/' + p[0]; }
+/* Un deposito: lo que dice el recibo, lo que trae adentro, y un solo boton. */
+function eDep(d){
+  var h, i, p, x = Math.round((d.cantidad - d.esperado) * 100) / 100, s = {efectivo:0, cheque:0, money_order:0}, f, falta = [], mano = 0;
+  h = '<div class="card"><h3>' + cEsc(d.quien) + ' &middot; ' + money(d.cantidad) + '</h3><p class="ayuda">Deposit&oacute; el ' + eDia(d.fecha) + eFoto(d.foto, 'Ver recibo') + '</p>';
+  for(i=0;i<d.pagos.length;i++){ p = d.pagos[i]; s[p.forma] += Number(p.cantidad); if(p.falta) falta.push(p.numero); if(p.en_qb) mano++;
+    h += eLn(cEsc(p.cliente) + ' &middot; ' + cEsc(p.numero) + '<div class="meta">' + EPAG[p.forma] + (p.referencia ? ' #' + cEsc(p.referencia) : '') + (p.en_qb ? ' &middot; ya registrado' : '') + eFoto(p.foto) + '</div>', money(p.cantidad)); }
+  for(f in s) if(s[f]) h += eLn('<span class="meta">' + EPAG[f] + '</span>', '<span class="meta">' + money(s[f]) + '</span>');
+  h += eLn('<b>Debe haber</b>', money(d.esperado)) + eLn('<b>Dice el recibo</b>', money(d.cantidad), !!x);
+  if(x) h += '<div class="msg mal" style="display:block;margin-top:8px">No cuadra: ' + (x < 0 ? 'faltan ' : 'sobran ') + money(Math.abs(x)) + '. As&iacute; no se puede registrar. Acl&aacute;ralo con ' + cEsc(d.quien) + ' y regr&eacute;saselo para que lo corrija.</div>';
+  else if(falta.length) h += '<div class="msg mal" style="display:block;margin-top:8px">Primero aprueba en "Por revisar": ' + cEsc(falta.join(', ')) + '.</div>';
+  else if(d.qb_estado === 'aplicando') h += '<div class="msg" style="display:block;margin-top:8px">Se est&aacute; registrando en QuickBooks. Si en 5 minutos sigue as&iacute;, intenta otra vez.</div>';
+  if(d.qb_error) h += '<div class="msg mal" style="display:block;margin-top:8px">' + cEsc(d.qb_error) + '</div>';
+  if(!x && !falta.length) h += '<button data-edq="' + d.id + '" style="margin-top:8px">' + (d.qb_estado === 'pendiente' ? 'Registrar pagos y Bank Deposit' : 'Intentar otra vez') + '</button>';
+  if(EABRE === d.id) h += '<input id="eMot" placeholder="&iquest;Qu&eacute; est&aacute; mal?" autocomplete="off" style="margin-top:8px"><button class="mini" data-edr="' + d.id + '">Regres&aacute;rselo a ' + cEsc(d.quien) + '</button>';
+  else if(!mano) h += '<button class="mini" data-eab="' + d.id + '" style="margin-top:8px">Est&aacute; mal, regres&aacute;rselo</button>';
+  return h + ' <button class="mini" data-edm="' + d.id + '" style="margin-top:8px">Ya lo registr&eacute; a mano</button></div>';
+}
+function eQBDep(id, mano){
+  function fin(m, b){ EMSG = m; EBIEN = b; EABRE = ''; eTrae(); window.scrollTo(0, 0); }
+  cReq('POST', '/functions/v1/gd-quickbooks', {accion: 'entrega_deposito', deposito: id, a_mano: !!mano}, function(d){
+    fin(d && d.ok ? '&#10003; ' + (mano ? 'Marcado como registrado a mano.' : d.repetido ? 'Ya estaba registrado.' : 'QuickBooks qued&oacute;: ' + d.pagos + (d.pagos === 1 ? ' pago' : ' pagos') + ' y Bank Deposit de ' + money(d.total) + ' en ' + cEsc(d.cuenta) + '.') : cEsc((d && d.error) || 'QuickBooks no contest\u00f3.'), !!(d && d.ok));
+  }, function(st, d){ fin(cError(st, d), false); });
+}
 function eDinero(){
-  var h = '', i, p, d, x;
-  h = '<h2>Pagos por registrar en QuickBooks</h2><div class="card">';
-  for(i=0;i<ED.pagos.length;i++){ p = ED.pagos[i]; h += '<div class="ln"><div class="a"><b>' + cEsc(p.cliente) + '</b> &middot; ' + cEsc(p.numero) + '<div class="meta">' + EPAG[p.forma] + (p.referencia ? ' #' + cEsc(p.referencia) : '') + ' &middot; ' + cEsc(p.quien) + ', ' + eCuando(p.creado) + (p.deposito ? ' &middot; depositado' : '') + eFoto(p.foto) + '</div><button class="mini" data-epg="' + p.id + '">Ya lo registr&eacute;</button></div><div class="b"><b>' + money(p.cantidad) + '</b></div></div>'; }
-  h += (ED.pagos.length ? '' : '<p class="ayuda" style="margin:0">Todo est&aacute; registrado.</p>') + '</div><h2>Dep&oacute;sitos (30 d&iacute;as)</h2><div class="card">';
-  for(i=0;i<ED.depositos.length;i++){ d = ED.depositos[i]; x = Math.round((d.cantidad - d.esperado) * 100) / 100; h += '<div class="ln"><div class="a"><b>' + cEsc(d.quien) + '</b>, ' + eCuando(d.creado) + '<div class="meta">' + cEsc(d.facturas) + eFoto(d.foto, 'Ver recibo') + '</div>' + (x ? '<span style="color:#b91c1c;font-weight:700">' + (x < 0 ? 'Faltan ' : 'Sobran ') + money(Math.abs(x)) + '</span>' : '<span class="meta">Cuadra</span>') + '</div><div class="b"><b>' + money(d.cantidad) + '</b></div></div>'; }
-  h += (ED.depositos.length ? '' : '<p class="ayuda" style="margin:0">Todav&iacute;a no hay.</p>') + '</div><h2>Cr&eacute;ditos de este mes</h2><div class="card">'; x = 0;
+  var h = '', i, p, d, x, v = '', y = '';
+  for(i=0;i<ED.depositos.length;i++){ d = ED.depositos[i];
+    if(eDepFalta(d)){ v += eDep(d); continue; }
+    y += '<div class="ln"><div class="a"><b>' + cEsc(d.quien) + '</b>, ' + eDia(d.fecha) + '<div class="meta">' + (d.anulado ? 'Se le regres&oacute;: ' + cEsc(d.motivo) : (d.qb_error ? cEsc(d.qb_error) : 'En QuickBooks') + ' &middot; ' + d.pagos.length + (d.pagos.length === 1 ? ' pago' : ' pagos')) + eFoto(d.foto, 'Ver recibo') + '</div></div><div class="b"' + (d.anulado ? ' style="text-decoration:line-through"' : '') + '><b>' + money(d.cantidad) + '</b></div></div>'; }
+  h = '<h2>Dep&oacute;sitos por registrar</h2>' + (v || '<div class="card"><p class="ayuda" style="margin:0">No hay dep&oacute;sitos por registrar.</p></div>') + '<h2>Dinero sin depositar</h2><div class="card">';
+  if(ED.pagos.length) h += '<p class="ayuda">Lo que trae el que reparte no se captura aqu&iacute;: se registra junto con su dep&oacute;sito. Usa "Ya lo registr&eacute;" &uacute;nicamente si ya est&aacute; en QuickBooks.</p>';
+  for(i=0;i<ED.pagos.length;i++){ p = ED.pagos[i]; h += '<div class="ln"><div class="a"><b>' + cEsc(p.cliente) + '</b> &middot; ' + cEsc(p.numero) + '<div class="meta">' + EPAG[p.forma] + (p.referencia ? ' #' + cEsc(p.referencia) : '') + ' &middot; ' + cEsc(p.quien) + ', ' + eCuando(p.creado) + eFoto(p.foto) + '</div><button class="mini" data-epg="' + p.id + '">Ya lo registr&eacute;</button></div><div class="b"><b>' + money(p.cantidad) + '</b></div></div>'; }
+  h += (ED.pagos.length ? '' : '<p class="ayuda" style="margin:0">No hay nada.</p>') + '</div><h2>Dep&oacute;sitos anteriores (30 d&iacute;as)</h2><div class="card">' + y;
+  h += (y ? '' : '<p class="ayuda" style="margin:0">Todav&iacute;a no hay.</p>') + '</div><h2>Cr&eacute;ditos de este mes</h2><div class="card">'; x = 0;
   for(i=0;i<ED.creditos_mes.length;i++){ d = ED.creditos_mes[i]; x += Number(d.total); h += eLn(cEsc(d.cliente) + '<div class="meta">' + d.veces + (d.veces === 1 ? ' vez' : ' veces') + '</div>', money(d.total)); }
   return h + (x ? eLn('<b>Total</b>', money(x)) : '<p class="ayuda" style="margin:0">Ninguno.</p>') + '</div>';
 }
@@ -3812,6 +3842,9 @@ document.addEventListener('click', function(e){
   else if((v = el.getAttribute('data-eqb'))){ el.disabled = true; el.innerHTML = 'Corrigiendo&hellip;'; eQB(v); }
   else if((v = el.getAttribute('data-eam'))){ if(eDos(el)) eQB(v, true); }
   else if((v = el.getAttribute('data-erg'))) eRpc('gd_entrega_regresa', {p_id: v, p_motivo: $('eMot').value}, sigue('Se la regresaste.'));
+  else if((v = el.getAttribute('data-edq'))){ if(!eDos(el, 'Toca otra vez: se registra en QuickBooks')) return; el.innerHTML = 'Registrando en QuickBooks&hellip;'; eQBDep(v); }
+  else if((v = el.getAttribute('data-edm'))){ if(eDos(el, 'Toca otra vez solo si pagos y dep&oacute;sito ya est&aacute;n en QuickBooks')) eQBDep(v, true); }
+  else if((v = el.getAttribute('data-edr'))) eRpc('gd_entrega_deposito_regresa', {p_id: v, p_motivo: $('eMot').value}, sigue('Se lo regresaste.'));
   else if((v = el.getAttribute('data-eac'))) eRpc('gd_entrega_aclara', {p_id: v, p_texto: $('eMot').value}, sigue('Guardado.'));
   else if((v = el.getAttribute('data-eba'))){ if(eDos(el)) eRpc('gd_entrega_marca', {p_que: 'baja', p_ids: [v]}, sigue('Marcado.')); }
   else if((v = el.getAttribute('data-epg'))){ if(eDos(el)) eRpc('gd_entrega_marca', {p_que: 'pago', p_ids: [v]}, sigue('Pago marcado como registrado.')); }
