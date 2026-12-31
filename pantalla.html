@@ -54,6 +54,9 @@ header button.ojo{background:#facc15;color:#16191d}
 .ped .bo{display:block;width:calc(100% - 18px);margin:0 9px 9px;padding:12px;border:0;border-radius:8px;font-weight:800;background:#facc15;color:#16191d}
 .ped .ba i{font-style:normal;font-weight:600;font-size:13px}
 .ped.am .bo{background:#dc2626;color:#fff}
+.ped .b2{display:flex;margin:0 6px 7px}
+.ped .b2 button{flex:1;margin:0 3px;padding:9px 2px;border:1px solid #cfd4da;border-radius:8px;background:#f3f4f6;color:#16191d;font-weight:700;font-size:13.5px}
+#cuentas button{margin:0;padding:6px 11px}
 .et{display:inline-block;background:#e5e7eb;border-radius:5px;padding:2px 7px;font-size:12.5px;font-weight:700;margin:4px 4px 0 0}
 .et.az{background:#dbeafe;color:#1e40af}.et.na{background:#ffedd5;color:#9a3412}
 @-webkit-keyframes late{50%{box-shadow:0 0 0 7px #86efac}}
@@ -100,7 +103,7 @@ header button.ojo{background:#facc15;color:#16191d}
 <div id="velo"><div id="hoja"></div></div>
 <script>
 var SB = 'https://ounctklerzpwtmcftuvf.supabase.co', KEY = 'sb_publishable_0p52bWzvqzS87hCn_01xNw_sjm8N8wu';
-var DIAS = 7, CADA = 20000;
+var DIAS = 7, CADA = 20000, SEVA = 10; /* minutos que se queda en la pantalla uno ya listo */
 function $(i){ return document.getElementById(i); }
 function lee(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } }
 function pon(k, v){ try { localStorage.setItem(k, v); } catch(e){} }
@@ -230,14 +233,26 @@ function tarjeta(p){
   if(e === 'preparado') h += conInv(p) ? '<span class="et">Invoice ' + esc(p.qb_invoice_num || '') + '</span>' : '<span class="et na">Falta el invoice</span>';
   h += '</div>';
   if(e === 'nuevo') h += '<button class="bo" data-em="' + p.id + '">Empezar</button>';
-  if(e === 'preparando') h += '<button class="bo" data-te="' + p.id + '">Ya est&aacute; listo</button>';
+  if(e === 'preparando') h += '<button class="bo" data-te="' + p.id + '">Ya est&aacute; listo</button><div class="b2"><button data-rg="' + p.id + '">&#8617; Regresar</button></div>';
+  if(e === 'preparado') h += '<div class="b2">' + (conInv(p) ? '' : '<button data-rg="' + p.id + '">Regresar</button>') + '<button data-qu="' + p.id + '">Quitar</button></div>';
   return h + '</div>';
+}
+/* Los listos se van solos de la pantalla; no se borra nada, quedan en el boton de arriba. */
+function quitados(){ return lee('gdp_quita').split(','); }
+function seFue(p){ return p.estado === 'preparado' && (quitados().indexOf(p.id) >= 0 || !p.picking_fin || Date.now() - new Date(p.picking_fin) > SEVA * 60000); }
+function quita(id){ var l = quitados(); l.push(id); pon('gdp_quita', l.slice(-300).join(',')); pinta(); }
+/* Regresa un paso: listo -> haciendose (o nuevo, si nadie lo habia empezado en Bodega); haciendose -> nuevo. */
+function regresa(id){
+  var p = busca(id), l = quitados(), i; if(!p) return;
+  i = l.indexOf(id); if(i >= 0){ l.splice(i, 1); pon('gdp_quita', l.join(',')); }
+  if(p.estado === 'preparado') cambia(id, '&estado=eq.preparado&qb_invoice_id=is.null', {estado: p.picking_por ? 'preparando' : 'nuevo', picking_fin: null}, cierra);
+  else cambia(id, '&estado=eq.preparando', {estado: 'nuevo'}, cierra);
 }
 function orden(a, b){ var o = {nuevo:0, preparando:1, preparado:2}; return o[a.estado] - o[b.estado] || (a.creado < b.creado ? 1 : -1); }
 function pinta(){
   var g = {}, i, p, k, l = [], va = lee('gdp_va'), h = '', n = {nuevo:0, preparando:0, preparado:0}, sc = {}, e = document.querySelectorAll('.cc'), viejo, hz, q;
   for(i=0;i<e.length;i++) sc[e[i].getAttribute('data-k')] = e[i].scrollTop;
-  for(i=0;i<PED.length;i++){ p = PED[i]; k = columna(p); (g[k] = g[k] || []).push(p); n[p.estado]++; }
+  for(i=0;i<PED.length;i++){ p = PED[i]; n[p.estado]++; if(seFue(p)) continue; k = columna(p); (g[k] = g[k] || []).push(p); }
   if(g.sin) l.push('sin');
   if(va && (g[va] || nombreFijo(va))) l.push(va);
   for(i=0;i<RUTAS.length;i++) if(RUTAS[i][0] !== va) l.push(RUTAS[i][0]);
@@ -247,7 +262,7 @@ function pinta(){
     h += '<div class="col' + (k === 'sin' ? ' falta' : k === va ? ' va' : '') + '"><button class="ch" data-va="' + esc(k) + '"><b>' + (k === va ? '&#9733; ' : '') + esc(nombreCol(k)) + '</b><span>' + (k === va ? 'VA PRIMERO &middot; ' : '') + (hz ? hz + ' por hacer' + (!viejo ? '<br>&nbsp;' : '<br>El m&aacute;s viejo, ' + hace(viejo)) : 'Al corriente<br>&nbsp;') + '</span></button><div class="cc" data-k="' + esc(k) + '">';
     for(j=0;j<q.length;j++) h += tarjeta(q[j]);
     h += (q.length ? '' : '<div class="nada">Sin pedidos</div>') + '</div></div>'; }
-  i = '<span class="cu"><i class="pt" style="background:#16a34a"></i><b>' + n.nuevo + '</b> nuevos</span><span class="cu"><i class="pt" style="background:#facc15"></i><b>' + n.preparando + '</b> haci&eacute;ndose</span><span class="cu"><i class="pt" style="background:#dc2626"></i><b>' + n.preparado + '</b> terminados</span>';
+  i = '<span class="cu"><i class="pt" style="background:#16a34a"></i><b>' + n.nuevo + '</b> nuevos</span><span class="cu"><i class="pt" style="background:#facc15"></i><b>' + n.preparando + '</b> haci&eacute;ndose</span><button data-li="1"><i class="pt" style="background:#dc2626"></i>' + n.preparado + ' listos</button>';
   $('reloj').innerHTML = hora(new Date());
   if(h + i === FIRMA) return; FIRMA = h + i;
   $('cuentas').innerHTML = i; $('cols').innerHTML = h;
@@ -266,7 +281,7 @@ function cambia(id, filtro, c, fin){
     if(s !== 200) dice('No se guard&oacute;. Revisa el internet e intenta otra vez.');
     else if(!d || !d.length) dice('Ese pedido ya lo hab&iacute;an movido.');
     else if(fin) fin();
-    trae(); if(VIEJOS.length) traeViejos();
+    FIRMA = ''; trae(); if(VIEJOS.length) traeViejos();
   });
 }
 function termina(id){
@@ -279,10 +294,12 @@ function termina(id){
   });
 }
 $('cols').onclick = function(ev){
-  var e = ev.target, v; while(e && e !== this && !(e.getAttribute('data-em') || e.getAttribute('data-te') || e.getAttribute('data-ve') || e.getAttribute('data-va'))) e = e.parentNode;
+  var e = ev.target, v; while(e && e !== this && !(e.getAttribute('data-em') || e.getAttribute('data-te') || e.getAttribute('data-rg') || e.getAttribute('data-qu') || e.getAttribute('data-ve') || e.getAttribute('data-va'))) e = e.parentNode;
   if(!e || e === this) return;
   if((v = e.getAttribute('data-em'))){ delete LATE[v]; e.disabled = true; cambia(v, '&estado=eq.nuevo', {estado: 'preparando'}); }
   else if((v = e.getAttribute('data-te'))) termina(v);
+  else if((v = e.getAttribute('data-rg'))){ e.disabled = true; regresa(v); }
+  else if((v = e.getAttribute('data-qu'))) quita(v);
   else if((v = e.getAttribute('data-va'))){ if(v !== 'sin'){ pon('gdp_va', lee('gdp_va') === v ? '' : v); pinta(); $('cols').scrollLeft = 0; } }
   else { v = e.getAttribute('data-ve'); if(LATE[v]){ delete LATE[v]; pinta(); } abre(v); }
 };
@@ -296,7 +313,7 @@ function abre(id, faltan){
   if(faltan) h += '<div class="mal">En Bodega ' + (faltan === 1 ? 'falta 1 producto' : 'faltan ' + faltan + ' productos') + ' por escanear.<br><button class="p" data-bo="' + id + '">Abrirlo en Bodega</button><button data-fo="' + id + '">Ya est&aacute; hecho, sin escanear</button></div>';
   h += '<div id="lin" style="min-height:40px;padding-top:10px">Cargando&hellip;</div>';
   if(!conInv(p)){ h += '<label>Ruta<select id="ruta"><option value="">' + (p.ruta ? esc(p.ruta) + ' (como est&aacute;)' : 'Escoge la ruta&hellip;') + '</option>'; for(i=0;i<RUTAS.length;i++) h += '<option value="' + RUTAS[i][2] + '">' + RUTAS[i][1] + '</option>'; h += '<option value="Logan">Logan</option></select></label>'; }
-  h += '<div>' + (faltan ? '' : '<button class="p" data-bo="' + id + '">Abrirlo en Bodega</button>') + (p.estado === 'preparando' ? '<button data-re="' + id + '|preparando|nuevo">Regresarlo a nuevo</button>' : p.estado === 'preparado' && !conInv(p) ? '<button data-re="' + id + '|preparado|preparando">Todav&iacute;a no est&aacute;</button>' : '') +
+  h += '<div>' + (faltan ? '' : '<button class="p" data-bo="' + id + '">Abrirlo en Bodega</button>') + (p.estado === 'preparando' || p.estado === 'preparado' && !conInv(p) ? '<button data-re="' + id + '">&#8617; Regresarlo, no est&aacute; hecho</button>' : '') +
        (p.estado !== 'preparado' && !faltan && VIEJOS.indexOf(p) >= 0 ? '<button data-t2="' + id + '">Ya se hizo</button>' : '') + '<button data-ci="1">Cerrar</button></div>';
   $('hoja').innerHTML = h; $('velo').style.display = 'block'; $('velo').scrollTop = 0;
   if($('ruta')) $('ruta').onchange = function(){ if(this.value) cambia(id, '', {ruta: this.value}, cierra); };
@@ -311,8 +328,16 @@ $('velo').onclick = function(ev){
   /* Con picking_fin sale en "Terminadas" de Bodega y no se pierde el invoice. */
   else if((v = e.getAttribute('data-fo'))) cambia(v, '&estado=in.(nuevo,preparando)', {estado: 'preparado', picking_fin: new Date().toISOString()}, cierra);
   else if((v = e.getAttribute('data-t2'))) termina(v);
-  else if((v = e.getAttribute('data-re'))){ v = v.split('|'); cambia(v[0], '&estado=eq.' + v[1] + (v[1] === 'preparado' ? '&qb_invoice_id=is.null' : ''), v[1] === 'preparado' ? {estado: v[2], picking_fin: null} : {estado: v[2]}, cierra); }
+  else if((v = e.getAttribute('data-re'))) regresa(v);
   else { while(e && e !== this && !e.getAttribute('data-vi')) e = e.parentNode; if(e && e !== this) abre(e.getAttribute('data-vi')); }
+};
+$('cuentas').onclick = function(ev){
+  var e = ev.target, h, i, p, l = []; while(e && e !== this && !e.getAttribute('data-li')) e = e.parentNode; if(!e || e === this) return;
+  for(i=0;i<PED.length;i++) if(PED[i].estado === 'preparado') l.push(PED[i]);
+  l.sort(function(a, b){ return (a.picking_fin || '') < (b.picking_fin || '') ? 1 : -1; });
+  h = '<h2>Pedidos listos</h2><div>Los de hoy, y los que todav&iacute;a no tienen invoice. T&oacute;calo para verlo o regresarlo.</div>';
+  for(i=0;i<l.length;i++){ p = l[i]; h += '<div class="vi" data-vi="' + p.id + '"><span><b>' + esc(p.tienda) + '</b><br>' + esc(nombreCol(columna(p))) + ' &middot; folio ' + p.folio + '</span><span style="text-align:right">' + (p.picking_fin ? hace(p.picking_fin) : '') + '<br>' + (conInv(p) ? 'Invoice ' + esc(p.qb_invoice_num || '') : '<b style="color:#9a3412">Falta el invoice</b>') + '</span></div>'; }
+  $('hoja').innerHTML = h + (l.length ? '' : '<p>Todav&iacute;a no hay.</p>') + '<button data-ci="1">Cerrar</button>'; $('velo').style.display = 'block'; $('velo').scrollTop = 0;
 };
 $('bViejos').onclick = function(){
   var h = '<h2>Pedidos viejos sin terminar</h2><div>Se quedaron como nuevos o a medias. T&oacute;calo para ver qu&eacute; trae o marcarlo como hecho.</div>', i, p;
