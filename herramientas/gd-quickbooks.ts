@@ -3,10 +3,13 @@
 //
 //  QUE PUEDE Y QUE NO:
 //    - Lee de QuickBooks: catalogo, fotos y clientes.
-//    - ESCRIBE UNA SOLA COSA: el invoice de un pedido surtido en Bodega
+//    - ESCRIBE el invoice de un pedido surtido en Bodega
 //      (accion "invoice"), y solo cuando el dueno lo aprieta despues de ver
 //      el ensayo. Manuel y Helen lo pidieron el 26 de octubre de 2026.
-//      Nunca borra, nunca toca pagos ni otras facturas.
+//    - Desde el 30 de diciembre de 2026 (ENTREGAS) tambien, y solo con una
+//      entrega aprobada por la oficina: baja los renglones de ESA factura,
+//      crea su credit memo y lo aplica a esa factura (pago de $0). No borra
+//      documentos ni registra dinero recibido.
 //    - Manuel puede cortarla cuando quiera, sin pedirmelo a mi:
 //      desde el panel ("Desconectar") o desde su propia cuenta de Intuit.
 //
