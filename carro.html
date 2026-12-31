@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Mi carro &middot; General Distribution</title>
+<link rel="icon" href="icono-pedidos-192.png">
+<link rel="apple-touch-icon" href="icono-pedidos-180.png">
+<link rel="manifest" href="app-carro.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="GD Carro">
+<meta name="theme-color" content="#1f2937">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:#f4f5f7;color:#16191d;font-size:16px;padding-bottom:90px}
+button{font-family:inherit;font-size:16px;cursor:pointer}
+input,textarea{font-family:inherit;font-size:16px;width:100%;padding:12px;border:1px solid #cfd4da;border-radius:9px;background:#fff;color:#16191d}
+header{background:#1f2937;color:#fff;padding:10px 12px;position:sticky;top:0;z-index:20}
+.fila{display:flex;align-items:center}
+.crece{flex:1;min-width:0}
+header b{font-size:18px}
+header small{opacity:.8}
+.salir{background:transparent;color:#fff;border:1px solid #6b7684;border-radius:8px;padding:8px 12px}
+.tabs{display:flex;background:#fff;border-bottom:1px solid #dfe3e8}
+.tabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;padding:13px 4px;font-weight:600;color:#5b6470}
+.tabs button.on{color:#166534;border-color:#16a34a}
+.sec{display:none;padding:10px 12px}
+.sec.on{display:block}
+.aviso{display:none;margin:10px 12px 0;padding:11px 12px;border-radius:9px;background:#fef3c7;color:#7c4a03;line-height:1.35}
+.aviso.mal{background:#fee2e2;color:#991b1b}
+.sug div{background:#fff;border-bottom:1px solid #e6e9ed;padding:13px 12px}
+.sug small{color:#6b7280;display:block}
+.tienda{background:#dcfce7;color:#14532d;border-radius:9px;padding:11px 12px}
+.tienda button{background:#fff;border:1px solid #86c79b;border-radius:7px;padding:7px 10px;color:#14532d}
+.prod{background:#fff;border-radius:11px;margin-top:8px;padding:9px;display:flex;align-items:center;box-shadow:0 1px 2px rgba(0,0,0,.07)}
+.prod.lleva{outline:2px solid #16a34a}
+.prod img,.prod .sf{width:58px;height:58px;object-fit:contain;border-radius:7px;background:#fff;margin-right:9px;flex:none}
+.prod .sf{background:#eef0f3}
+.prod .n{font-weight:600;line-height:1.2}
+.prod .m{font-size:14px;color:#5b6470;margin-top:3px}
+.precio{background:#fff;border:1px dashed #9aa4b0;border-radius:6px;padding:4px 7px;font-weight:700;color:#166534;font-size:15px}
+.nw{white-space:nowrap;display:inline-block;margin-top:3px}
+.mal-t{color:#b91c1c;font-weight:600}
+.cant{display:flex;align-items:center;flex:none;margin-left:6px}
+.cant button{width:44px;height:44px;border-radius:9px;border:0;background:#1f2937;color:#fff;font-size:24px;line-height:1}
+.cant button.menos{background:#e5e7eb;color:#16191d}
+.cant input{width:46px;text-align:center;border:0;padding:4px;font-weight:700;font-size:19px;background:transparent}
+.link{background:none;border:0;color:#1d4ed8;padding:14px 4px;text-decoration:underline}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#1f2937;color:#fff;padding:11px 12px;display:none;align-items:center;z-index:25}
+.bar b{font-size:21px;display:block}
+.verde{background:#16a34a;color:#fff;border:0;border-radius:10px;padding:14px 20px;font-weight:700;font-size:17px}
+.gris{background:#e5e7eb;color:#16191d;border:0;border-radius:10px;padding:13px;font-weight:600}
+.ancho{width:100%;margin-top:9px}
+button[disabled]{opacity:.5}
+.hoja{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:#f4f5f7;z-index:40;overflow:auto;-webkit-overflow-scrolling:touch}
+.hoja .cab{background:#1f2937;color:#fff;padding:12px;font-size:18px;font-weight:700}
+.hoja .cab button{background:none;border:0;color:#fff;font-size:17px;padding:4px 12px 4px 0}
+.caja{padding:12px}
+.ren{display:flex;padding:8px 0;border-bottom:1px solid #e1e5ea}
+.tot{display:flex;font-size:23px;font-weight:700;padding:12px 0}
+.pagos{display:flex;flex-wrap:wrap;margin:0 -4px}
+.pagos button{flex:1 1 40%;margin:4px;padding:14px 6px;border:2px solid #cfd4da;background:#fff;border-radius:10px;font-weight:600;color:#16191d}
+.pagos button.on{border-color:#16a34a;background:#dcfce7;color:#14532d}
+label{display:block;font-weight:600;margin:13px 0 5px}
+.venta{background:#fff;border-radius:11px;margin-top:8px;padding:11px 12px}
+.venta .m{font-size:14px;color:#5b6470;margin-top:3px}
+.et{display:inline-block;border-radius:6px;padding:2px 7px;font-size:13px;font-weight:600;background:#dcfce7;color:#14532d}
+.et.am{background:#fef3c7;color:#7c4a03}.et.ro{background:#fee2e2;color:#991b1b}
+.venta button{padding:9px 12px;margin:8px 6px 0 0}
+#ticket{background:#fff;color:#000;margin:0 auto;padding:10px;max-width:340px;font-size:14px;line-height:1.35}
+#ticket .c{text-align:center}
+#ticket img{width:74px;display:block;margin:0 auto 4px}
+#ticket h1{font-size:18px;margin:0}
+#ticket .num{font-size:19px;font-weight:700;margin:6px 0}
+#ticket hr{border:0;border-top:1px dashed #000;margin:7px 0}
+#ticket table{width:100%;border-collapse:collapse}
+#ticket td{vertical-align:top;padding:2px 0}
+#ticket td.d{text-align:right;white-space:nowrap;padding-left:6px}
+#ticket .g{font-size:18px;font-weight:700}
+#ticket .firma{margin-top:34px;border-top:1px solid #000;text-align:center;padding-top:3px}
+@media print{
+  body{background:#fff;padding:0}
+  body *{visibility:hidden}
+  header,.tabs,.sec,.aviso,.bar,.hoja:not(#hListo),#hListo .noimp{display:none !important}
+  .hoja{position:static;overflow:visible;background:#fff}
+  .caja{padding:0}
+  #ticket,#ticket *{visibility:visible}
+  #ticket{margin:0;padding:1mm 2mm;max-width:none}
+  .p58 #ticket{width:54mm;font-size:11px}
+  .p80 #ticket{width:76mm;font-size:13px}
+  .pcarta #ticket{width:100%;font-size:15px}
+  @page{margin:0}
+}
+</style>
+</head>
+<body>
+<header class="fila">
+  <div class="crece"><b id="quien">Mi carro</b><br><small id="estadoSenal"></small></div>
+  <button class="salir" id="bSalir">Salir</button>
+</header>
+<div class="tabs">
+  <button data-s="vender" class="on">Vender</button>
+  <button data-s="carro">Mi carro</button>
+  <button data-s="ventas">Mis ventas</button>
+</div>
+<div class="aviso" id="aviso"></div>
+
+<div class="sec on" id="s-vender">
+  <div id="cTienda"></div>
+  <div class="sug" id="sug"></div>
+  <input id="q" placeholder="Buscar producto" autocomplete="off" style="display:none;margin-top:9px">
+  <div id="lista"></div>
+  <button class="link" id="bTodo">Ver todos los productos</button>
+</div>
+<div class="sec" id="s-carro"></div>
+<div class="sec" id="s-ventas"></div>
+
+<div class="bar" id="bar">
+  <div class="crece"><b id="bTot">$0.00</b><small id="bCant"></small></div>
+  <button class="verde" id="bCobrar">Cobrar</button>
+</div>
+
+<div class="hoja" id="hCobro">
+  <div class="cab"><button id="bAtras">&#8592; Regresar</button></div>
+  <div class="caja">
+    <div id="cobroLineas"></div>
+    <div class="tot"><span class="crece">Total</span><span id="cTot"></span></div>
+    <label>&iquest;C&oacute;mo te paga?</label>
+    <div class="pagos" id="pagos">
+      <button data-p="efectivo">Efectivo</button><button data-p="cheque">Cheque</button>
+      <button data-p="money_order">Money order</button><button data-p="tarjeta">Tarjeta</button>
+      <button data-p="debe">Queda a deber</button>
+    </div>
+    <div id="cPag"><label for="pagado">&iquest;Cu&aacute;nto te dio?</label><input id="pagado" inputmode="decimal" autocomplete="off"></div>
+    <div id="cRef"><label for="refe" id="lRef">N&uacute;mero</label><input id="refe" autocomplete="off"></div>
+    <div id="cobroDif" style="margin-top:8px"></div>
+    <label for="nota">Nota (opcional)</label><input id="nota" autocomplete="off">
+    <div class="aviso mal" id="cobroMal" style="margin:10px 0 0"></div>
+    <button class="verde ancho" id="bGuardar" style="margin-top:16px">Guardar venta</button>
+  </div>
+</div>
+
+<div class="hoja" id="hListo">
+  <div class="cab noimp"><button id="bCerrar">&#8592; Otra venta</button></div>
+  <div class="caja">
+    <div class="noimp">
+      <div class="aviso" id="listoMsg" style="margin:0 0 10px"></div>
+      <button class="verde ancho" id="bImprimir" style="margin:0 0 8px">Imprimir</button>
+      <div class="pagos" id="papel" style="margin-bottom:12px">
+        <button data-w="58">Papel chico</button><button data-w="80">Papel mediano</button><button data-w="carta">Hoja carta</button>
+      </div>
+    </div>
+    <div id="ticket"></div>
+  </div>
+</div>
+
+<script>
+/* EL CARRO (Manuel, 30/dic/2026): el vendedor que trae la mercancia escoge la
+   tienda, vende, cobra, y la factura sale en QuickBooks y se imprime ahi mismo.
+   JS a la antigua a proposito: tiene que correr en telefonos viejos.
+   La venta se guarda PRIMERO en el telefono; si no hay senal se sube despues.
+   El id lo genera el telefono: mandar dos veces la misma venta no la duplica. */
+var SB  = 'https://ounctklerzpwtmcftuvf.supabase.co';
+var KEY = 'sb_publishable_0p52bWzvqzS87hCn_01xNw_sjm8N8wu';
+var TEL = '801 898 6304';
+
+function $(id){ return document.getElementById(id); }
+function lee(k, d){ try { var v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch(e){ return d; } }
+function pon(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch(e){ return false; } }
+function txt(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } }
+function esc(s){ return String(s === null || s === undefined ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function r2(n){ return Math.round((Number(n) + 1e-9) * 100) / 100; }
+function money(n){ return (n < 0 ? '-$' : '$') + Math.abs(r2(n)).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+function norm(s){ s = String(s || '').toLowerCase(); return s.normalize ? s.normalize('NFD').replace(/[\u0300-\u036f]/g,'') : s; }
+function uuid(){
+  var h = '0123456789abcdef', s = '', i;
+  for(i=0;i<36;i++){
+    if(i===8||i===13||i===18||i===23) s += '-';
+    else if(i===14) s += '4';
+    else if(i===19) s += h.charAt(Math.floor(Math.random()*4)+8);
+    else s += h.charAt(Math.floor(Math.random()*16));
+  }
+  return s;
+}
+function cuando(iso){
+  var d = new Date(iso), h = d.getHours(), m = d.getMinutes();
+  return (d.getMonth()+1) + '/' + d.getDate() + '/' + d.getFullYear() + ' ' + ((h % 12) || 12) + ':' + (m < 10 ? '0' : '') + m + (h < 12 ? ' am' : ' pm');
+}
+
+/* ---- sesion: la misma de la app de pedidos ---- */
+function carga64(t){ try { var p = t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'); while(p.length % 4) p += '='; return JSON.parse(atob(p)); } catch(e){ return {}; } }
+function alEntrar(){ location.replace('./'); }
+var ESPERAN = null;
+function renueva(listo){
+  if(ESPERAN){ ESPERAN.push(listo); return; }
+  ESPERAN = [listo];
+  crudo('POST', SB + '/auth/v1/token?grant_type=refresh_token', {refresh_token: txt('gdp_ref')}, '', function(st, d){
+    var ok = st >= 200 && st < 300 && d && d.access_token, l = ESPERAN, i;
+    if(ok){ try { localStorage.setItem('gdp_tok', d.access_token); localStorage.setItem('gdp_ref', d.refresh_token); } catch(e){} }
+    ESPERAN = null;
+    for(i=0;i<l.length;i++) l[i](ok, st);
+  });
+}
+function crudo(met, url, cuerpo, tok, fin){
+  var x = new XMLHttpRequest(), hecho = false;
+  function ya(st, d){ if(hecho) return; hecho = true; fin(st, d); }
+  x.open(met, url, true);
+  x.timeout = 60000;
+  x.setRequestHeader('apikey', KEY);
+  if(tok) x.setRequestHeader('Authorization', 'Bearer ' + tok);
+  x.setRequestHeader('Content-Type', 'application/json');
+  x.onreadystatechange = function(){
+    if(x.readyState !== 4) return;
+    var d = null; try { d = x.responseText ? JSON.parse(x.responseText) : null; } catch(e){}
+    ya(x.status, d);
+  };
+  x.ontimeout = function(){ ya(0, null); };
+  try { x.send(cuerpo ? JSON.stringify(cuerpo) : null); } catch(e){ ya(0, null); }
+}
+/* fin(estado, datos). estado 0 = sin senal. */
+function pide(met, ruta, cuerpo, fin, otra){
+  var t = txt('gdp_tok');
+  if(!otra && (carga64(t).exp || 0) - Date.now()/1000 < 120){
+    renueva(function(ok, st){ if(ok || st === 0) pide(met, ruta, cuerpo, fin, true); else fin(401, null); });
+    return;
+  }
+  crudo(met, SB + ruta, cuerpo, t, function(st, d){
+    if(st === 401 && !otra){ renueva(function(ok, s2){ if(ok) pide(met, ruta, cuerpo, fin, true); else fin(s2 === 0 ? 0 : 401, null); }); return; }
+    senal(st !== 0);
+    fin(st, d);
+  });
+}
+function senal(ok){ $('estadoSenal').innerHTML = ok ? '' : 'Sin se&ntilde;al: tus ventas se guardan en el tel&eacute;fono'; }
+
+/* ---- lo que se guarda en el telefono, por usuario ---- */
+var YO = carga64(txt('gdp_tok')).sub || '';
+function k(n){ return 'gdc_' + n + '_' + YO; }
+var P = lee(k('cat'), []), TIENDAS = lee(k('tiendas'), []), MIO = lee(k('mio'), {saldo:{}, ventas:[]}), COLA = lee(k('cola'), []);
+var PRECIOS = lee(k('precios'), {});       /* por tienda: {producto: precio} */
+var V = lee(k('venta'), null) || nueva();  /* la venta que se esta armando */
+var TODO = false, Q = '', PAGO = '', ACTUAL = null;
+function nueva(){ return {id: uuid(), tienda_id: null, tienda: '', cant: {}, precio: {}}; }
+function guardaV(){ pon(k('venta'), V); }
+function guardaCola(){ return pon(k('cola'), COLA); }
+
+function prod(id){ for(var i=0;i<P.length;i++) if(P[i].id === id) return P[i]; return null; }
+/* Lo que trae = lo que dice la base menos lo vendido que todavia no sube. */
+function trae(id){
+  var n = Number((MIO.saldo || {})[id] || 0), i, j;
+  for(i=0;i<COLA.length;i++) if(!COLA[i].folio) for(j=0;j<COLA[i].lineas.length;j++)
+    if(COLA[i].lineas[j].producto_id === id) n -= COLA[i].lineas[j].cantidad;
+  return n;
+}
+function precioTienda(p){ var t = PRECIOS[V.tienda_id] || {}; return t[p.id] !== undefined ? Number(t[p.id]) : Number(p.precio || 0); }
+function precio(p){ return V.precio[p.id] !== undefined ? V.precio[p.id] : precioTienda(p); }
+function lineas(){
+  var l = [], i, c;
+  for(i=0;i<P.length;i++){ c = V.cant[P[i].id]; if(c > 0) l.push({p: P[i], c: c, pr: precio(P[i])}); }
+  return l;
+}
+function total(){ var l = lineas(), t = 0, i; for(i=0;i<l.length;i++) t += r2(l[i].pr) * l[i].c; return r2(t); }
+
+/* ---- vender ---- */
+function pintaTienda(){
+  if(V.tienda){
+    $('cTienda').innerHTML = '<div class="tienda fila"><div class="crece"><b>' + esc(V.tienda) + '</b>' +
+      (V.tienda_id ? '' : '<br><small>Tienda nueva: la oficina la da de alta</small>') + '</div><button id="bCambia">Cambiar</button></div>';
+    $('bCambia').onclick = function(){ V.tienda = ''; V.tienda_id = null; V.precio = {}; guardaV(); pintaTienda(); pinta(); };
+  } else {
+    $('cTienda').innerHTML = '<input id="tq" placeholder="&iquest;A qu&eacute; tienda le vendes?" autocomplete="off">';
+    var e = $('tq'); e.onkeyup = e.oninput = e.onchange = sugiere;
+  }
+  $('sug').innerHTML = '';
+}
+function sugiere(){
+  var q = $('tq').value.replace(/^\s+|\s+$/g,''), n = norm(q), h = '', i, c = 0, igual = false, mr = norm(MIO.ruta || ''), l = [];
+  if(n.length < 2){ $('sug').innerHTML = ''; return; }
+  for(i=0;i<TIENDAS.length;i++) if(norm(TIENDAS[i].nombre + ' ' + (TIENDAS[i].ciudad || '')).indexOf(n) >= 0){
+    if(norm(TIENDAS[i].nombre) === n) igual = true;
+    if(mr && norm(TIENDAS[i].ruta).indexOf(mr) >= 0) l.splice(c++, 0, i); else l.push(i);
+  }
+  for(i=0;i<l.length && i<10;i++) h += '<div data-t="' + l[i] + '"><b>' + esc(TIENDAS[l[i]].nombre) + '</b><small>' + esc(TIENDAS[l[i]].ciudad || TIENDAS[l[i]].ruta || '') + '</small></div>';
+  if(!igual && n.length > 2) h += '<div data-t="nueva"><b>Tienda nueva: ' + esc(q) + '</b><small>No est&aacute; en la lista</small></div>';
+  $('sug').innerHTML = h;
+}
+$('sug').onclick = function(ev){
+  var e = ev.target; while(e && e !== this && !e.getAttribute('data-t')) e = e.parentNode;
+  if(!e || e === this) return;
+  var i = e.getAttribute('data-t');
+  if(i === 'nueva'){ V.tienda_id = null; V.tienda = $('tq').value.replace(/^\s+|\s+$/g,''); }
+  else { V.tienda_id = TIENDAS[i].id; V.tienda = TIENDAS[i].nombre; traePrecios(V.tienda_id); }
+  V.precio = {}; guardaV(); pintaTienda(); pinta();
+};
+function traePrecios(id){
+  pide('GET', '/rest/v1/gd_precio_tienda?select=producto_id,precio&tienda_id=eq.' + id, null, function(st, d){
+    if(st !== 200 || !d) return;
+    var m = {}, i; for(i=0;i<d.length;i++) m[d[i].producto_id] = Number(d[i].precio);
+    PRECIOS[id] = m; pon(k('precios'), PRECIOS); if(V.tienda_id === id) pinta();
+  });
+}
+function visible(p){
+  if(Q) return norm(p.nombre + ' ' + (p.upc || '')).indexOf(norm(Q)) >= 0;
+  return TODO || p.categoria === 'Helados' || trae(p.id) !== 0 || V.cant[p.id] > 0;
+}
+function hRen(p){
+  var c = V.cant[p.id] || 0, t = trae(p.id), q = t - c;
+  return (p.foto ? '<img src="' + esc(p.foto) + '" alt="" loading="lazy">' : '<div class="sf"></div>') +
+    '<div class="crece"><div class="n">' + esc(p.nombre) + '</div><div class="m"><button class="precio" data-pr="' + p.id + '">' + money(precio(p)) + ' &#9998;</button> ' +
+    (q < 0 && c ? '<span class="mal-t nw">traes ' + t + '</span>' : '<span class="nw">traes ' + t + '</span>') + '</div></div>' +
+    '<div class="cant">' + (c ? '<button class="menos" data-m="' + p.id + '">&minus;</button><input inputmode="numeric" data-c="' + p.id + '" value="' + c + '">' : '') +
+    '<button data-a="' + p.id + '">+</button></div>';
+}
+function pinta(){
+  var h = '', i, n = 0, l = [];
+  for(i=0;i<P.length;i++) if(visible(P[i])) l.push(P[i]);
+  l.sort(function(a, b){ var x = trae(a.id) > 0 ? 0 : 1, y = trae(b.id) > 0 ? 0 : 1; return x - y || (a.nombre < b.nombre ? -1 : 1); });
+  for(i=0;i<l.length && n<150;i++, n++) h += '<div class="prod' + (V.cant[l[i].id] ? ' lleva' : '') + '" id="r-' + l[i].id + '">' + hRen(l[i]) + '</div>';
+  if(!P.length) h = '<p>Cargando los productos&hellip;</p>';
+  if(l.length > 150) h += '<p>Hay m&aacute;s: escribe el nombre arriba.</p>';
+  $('lista').innerHTML = h;
+  $('bTodo').innerHTML = TODO ? 'Ver solo las nieves' : 'Ver todos los productos';
+  $('q').style.display = TODO ? 'block' : 'none';
+  barra();
+}
+/* Solo se repinta ese renglon: si se repinta todo se pierden toques. */
+function repinta(id){ var e = $('r-' + id), p = prod(id); if(e && p){ e.innerHTML = hRen(p); e.className = 'prod' + (V.cant[id] ? ' lleva' : ''); } barra(); guardaV(); }
+function barra(){
+  var l = lineas(), c = 0, i; for(i=0;i<l.length;i++) c += l[i].c;
+  $('bar').style.display = l.length && $('s-vender').className.indexOf('on') > 0 ? 'flex' : 'none';
+  $('bTot').innerHTML = money(total()); $('bCant').innerHTML = c + (c === 1 ? ' caja' : ' cajas');
+}
+$('lista').onclick = function(ev){
+  var e = ev.target, id;
+  if((id = e.getAttribute('data-a'))){ V.cant[id] = (V.cant[id] || 0) + 1; repinta(id); }
+  else if((id = e.getAttribute('data-m'))){ V.cant[id] = Math.max(0, (V.cant[id] || 0) - 1); if(!V.cant[id]) delete V.cant[id]; repinta(id); }
+  else if((id = e.getAttribute('data-pr'))){
+    var b = e.parentNode, p = prod(id);
+    b.innerHTML = '<input inputmode="decimal" id="nuevoPr" value="' + precio(p).toFixed(2) + '" style="width:110px;padding:7px">';
+    var x = $('nuevoPr'); x.focus(); x.select();
+    x.onblur = function(){ var v = parseFloat(x.value.replace(/[$,\s]/g,'')); if(v >= 0 && isFinite(v)){ v = r2(v); if(v === precioTienda(p)) delete V.precio[id]; else V.precio[id] = v; } repinta(id); };
+    x.onkeydown = function(e2){ if(e2.keyCode === 13) x.blur(); };
+  } else if(e.getAttribute('data-c')) e.select();
+};
+$('lista').addEventListener('change', function(ev){
+  var id = ev.target.getAttribute('data-c'); if(!id) return;
+  var n = parseInt(ev.target.value, 10); if(n > 0) V.cant[id] = n; else delete V.cant[id];
+  repinta(id);
+});
+$('bTodo').onclick = function(){ TODO = !TODO; Q = ''; $('q').value = ''; pinta(); window.scrollTo(0, 0); };
+$('q').onkeyup = $('q').oninput = $('q').onchange = function(){ if(Q !== this.value){ Q = this.value; pinta(); } };
+
+/* ---- cobrar ---- */
+$('bCobrar').onclick = function(){
+  if(!V.tienda){ dice('Primero escoge la tienda.', true); window.scrollTo(0, 0); if($('tq')) $('tq').focus(); return; }
+  var l = lineas(), h = '<b style="font-size:19px">' + esc(V.tienda) + '</b>', i;
+  for(i=0;i<l.length;i++) h += '<div class="ren"><span class="crece">' + l[i].c + ' &times; ' + esc(l[i].p.nombre) + '<br><small>' + money(l[i].pr) + ' c/u</small></span><b>' + money(l[i].pr * l[i].c) + '</b></div>';
+  $('cobroLineas').innerHTML = h; $('cTot').innerHTML = money(total());
+  PAGO = ''; $('pagado').value = ''; $('refe').value = ''; $('nota').value = ''; $('cobroMal').style.display = 'none';
+  pintaPago(); $('hCobro').style.display = 'block'; $('hCobro').scrollTop = 0;
+};
+$('bAtras').onclick = function(){ $('hCobro').style.display = 'none'; };
+function pintaPago(){
+  var b = $('pagos').getElementsByTagName('button'), i;
+  for(i=0;i<b.length;i++) b[i].className = b[i].getAttribute('data-p') === PAGO ? 'on' : '';
+  $('cPag').style.display = PAGO && PAGO !== 'debe' ? 'block' : 'none';
+  $('cRef').style.display = PAGO === 'cheque' || PAGO === 'money_order' ? 'block' : 'none';
+  $('lRef').innerHTML = PAGO === 'cheque' ? 'N&uacute;mero de cheque' : 'N&uacute;mero de money order (si son varios, sep&aacute;ralos con coma)';
+  difer();
+}
+function pagadoN(){ return parseFloat($('pagado').value.replace(/[$,\s]/g,'')); }
+function difer(){
+  var d = 0, p = pagadoN(), h = '';
+  if(PAGO && PAGO !== 'debe' && isFinite(p)){
+    d = r2(total() - p);
+    if(d > 0) h = '<span class="mal-t">Faltan ' + money(d) + '. Quedar&aacute; como saldo de la tienda.</span>';
+    if(d < 0) h = PAGO === 'efectivo' ? 'Cambio: <b>' + money(-d) + '</b>' : '<span class="mal-t">Te dio ' + money(-d) + ' de m&aacute;s.</span>';
+  }
+  $('cobroDif').innerHTML = h;
+}
+$('pagos').onclick = function(ev){ var p = ev.target.getAttribute('data-p'); if(!p) return; PAGO = p; $('pagado').value = p === 'debe' ? '' : total().toFixed(2); pintaPago(); };
+$('pagado').onkeyup = $('pagado').oninput = $('pagado').onchange = difer;
+$('bGuardar').onclick = function(){
+  var mal = '', p = pagadoN(), t = total(), l = lineas(), i, v, ren = [];
+  if(!l.length || !V.tienda) return;
+  if(!PAGO) mal = 'Escoge c&oacute;mo te paga.';
+  else if(PAGO !== 'debe' && !(p >= 0)) mal = 'Escribe cu&aacute;nto te dio.';
+  else if((PAGO === 'cheque' || PAGO === 'money_order') && !$('refe').value) mal = 'Escribe el n&uacute;mero.';
+  if(mal){ $('cobroMal').innerHTML = mal; $('cobroMal').style.display = 'block'; return; }
+  for(i=0;i<l.length;i++) ren.push({producto_id: l[i].p.id, producto: l[i].p.nombre, cantidad: l[i].c, precio: r2(l[i].pr), guarda: !!V.tienda_id && V.precio[l[i].p.id] !== undefined});
+  /* En efectivo se guarda lo que se queda, no lo que dio: el cambio no es pago. */
+  v = {id: V.id, tienda_id: V.tienda_id, tienda: V.tienda, lineas: ren, total: t, pago: PAGO,
+       pagado: PAGO === 'debe' ? 0 : (PAGO === 'efectivo' ? Math.min(p, t) : r2(p)), referencia: $('refe').value, nota: $('nota').value, creado: new Date().toISOString()};
+  COLA.push(v);
+  if(!guardaCola()){ COLA.pop(); $('cobroMal').innerHTML = 'El tel&eacute;fono no dej&oacute; guardar la venta. No la des por hecha: av&iacute;sale a la oficina.'; $('cobroMal').style.display = 'block'; return; }
+  V = nueva(); guardaV(); TODO = false; Q = ''; $('q').value = '';
+  $('hCobro').style.display = 'none';
+  pintaTienda(); pinta(); abreListo(v); sube();
+};
+
+/* ---- subir lo guardado: primero la venta, luego su factura ---- */
+var SUBIENDO = false;
+function sube(){
+  if(SUBIENDO) return;
+  var i, v = null;
+  for(i=0;i<COLA.length;i++) if(!COLA[i].visto){ v = COLA[i]; break; }
+  if(!v){ for(i=0;i<COLA.length;i++) delete COLA[i].visto; pintaPend(); traeMio(); return; }
+  SUBIENDO = true; v.visto = true;
+  if(v.folio){ factura(v); return; }
+  var ren = [], j; for(j=0;j<v.lineas.length;j++) ren.push({producto_id: v.lineas[j].producto_id, cantidad: v.lineas[j].cantidad, precio: v.lineas[j].precio, guarda: v.lineas[j].guarda});
+  pide('POST', '/rest/v1/rpc/gd_carro_vende', {p_id: v.id, p_tienda_id: v.tienda_id, p_tienda: v.tienda, p_lineas: ren, p_pago: v.pago,
+    p_pagado: v.pagado, p_referencia: v.referencia, p_nota: v.nota, p_hecho: v.creado}, function(st, d){
+    if(st === 200 && d && d.folio){
+      v.folio = d.folio; v.error = ''; guardaCola();
+      if(!d.repetido) for(j=0;j<v.lineas.length;j++) MIO.saldo[v.lineas[j].producto_id] = Number(MIO.saldo[v.lineas[j].producto_id] || 0) - v.lineas[j].cantidad;
+      if(d.factura) lista(v, d.factura); else factura(v);
+      return;
+    }
+    if(st === 401) v.error = 'Tu sesi\u00f3n se cerr\u00f3. Sal y vuelve a entrar; la venta no se pierde.';
+    else if(st !== 0) v.error = (d && d.message) || 'No se pudo subir. Av\u00edsale a la oficina.';
+    guardaCola(); fin(v, st !== 0);
+  });
+}
+function factura(v){
+  pide('POST', '/functions/v1/gd-quickbooks', {accion: 'factura_carro', pedido: v.id}, function(st, d){
+    if(st === 200 && d && d.ok && d.invoice && d.invoice.numero){ lista(v, d.invoice.numero); return; }
+    var pr = d && d.resumen && d.resumen.problemas;
+    if(st !== 0) v.error = (pr && pr.length ? pr.join(' ') : (d && d.error)) || 'QuickBooks no contest\u00f3.';
+    guardaCola(); fin(v, st !== 0);
+  });
+}
+function lista(v, num){
+  v.factura = num; v.error = '';
+  for(var i=0;i<COLA.length;i++) if(COLA[i].id === v.id){ COLA.splice(i, 1); break; }
+  guardaCola(); fin(v, true);
+}
+function fin(v, sigue){
+  SUBIENDO = false;
+  if(ACTUAL && ACTUAL.id === v.id) pintaListo();
+  if(sigue) sube(); else { for(var i=0;i<COLA.length;i++) delete COLA[i].visto; pintaPend(); pintaOtras(); }
+}
+function pintaPend(){
+  var s = 0, f = 0, i, e = '';
+  for(i=0;i<COLA.length;i++){ if(COLA[i].folio) f++; else s++; if(COLA[i].error) e = COLA[i].error; }
+  if(!COLA.length){ if(!FIJO) $('aviso').style.display = 'none'; return; }
+  FIJO = false;
+  dice((s ? s + (s === 1 ? ' venta guardada en el tel&eacute;fono, falta subirla. ' : ' ventas guardadas en el tel&eacute;fono, falta subirlas. ') : '') +
+       (f ? f + (f === 1 ? ' venta sin factura todav&iacute;a. ' : ' ventas sin factura todav&iacute;a. ') : '') + (e ? '<br>' + esc(e) : ''), !!e);
+}
+var FIJO = false;
+function dice(h, mal){ $('aviso').innerHTML = h; $('aviso').className = 'aviso' + (mal ? ' mal' : ''); $('aviso').style.display = 'block'; }
+
+/* ---- el ticket ---- */
+var NPAGO = {efectivo:'Efectivo', cheque:'Cheque', money_order:'Money order', tarjeta:'Tarjeta', debe:'Queda a deber'};
+function abreListo(v){ ACTUAL = v; pintaListo(); $('hListo').style.display = 'block'; $('hListo').scrollTop = 0; }
+function pintaListo(){
+  var v = ACTUAL, h = '', i, l = v.lineas, saldo = r2(v.total - v.pagado), m = $('listoMsg');
+  m.style.display = 'block'; m.className = 'aviso';
+  if(v.factura){ m.innerHTML = '&#10003; Factura <b>' + esc(v.factura) + '</b> hecha en QuickBooks.'; m.style.background = '#dcfce7'; m.style.color = '#14532d'; }
+  else { m.style.background = ''; m.style.color = '';
+    m.innerHTML = v.error ? 'La venta est&aacute; guardada, pero la factura todav&iacute;a no sale: ' + esc(v.error) + '<br>Puedes imprimir as&iacute;.'
+                          : 'La venta est&aacute; guardada. Haciendo la factura&hellip; Espera el n&uacute;mero, o imprime as&iacute; si no hay se&ntilde;al.'; }
+  h = '<div class="c"><img src="logo-gd.png" alt=""><h1>General Distribution</h1>Tel. ' + TEL +
+      '<div class="num">' + (v.factura ? 'FACTURA ' + esc(v.factura) : 'NOTA ' + v.id.substr(0, 6).toUpperCase()) + '</div>' + cuando(v.creado) + '</div><hr>' +
+      '<b>' + esc(v.tienda) + '</b><hr><table>';
+  for(i=0;i<l.length;i++) h += '<tr><td>' + esc(l[i].producto) + '<br>' + l[i].cantidad + ' x ' + money(l[i].precio) + '</td><td class="d">' + money(l[i].precio * l[i].cantidad) + '</td></tr>';
+  h += '</table><hr><table><tr class="g"><td>TOTAL</td><td class="d">' + money(v.total) + '</td></tr>' +
+       '<tr><td>' + NPAGO[v.pago] + (v.referencia ? ' #' + esc(v.referencia) : '') + '</td><td class="d">' + money(v.pagado) + '</td></tr>' +
+       (saldo > 0 ? '<tr class="g"><td>DEBE</td><td class="d">' + money(saldo) + '</td></tr>' : '') + '</table>' +
+       (v.nota ? '<hr>' + esc(v.nota) : '') + '<hr>Vendedor: ' + esc(MIO.nombre || txt('gdp_nom')) + '<div class="firma">Firma de recibido</div><div class="c" style="margin-top:8px">&iexcl;Gracias por su compra!</div>';
+  $('ticket').innerHTML = h;
+}
+function papel(w){
+  try { if(w) localStorage.setItem('gdc_papel', w); } catch(e){}
+  w = txt('gdc_papel') || '80'; document.body.className = 'p' + w;
+  var b = $('papel').getElementsByTagName('button'), i; for(i=0;i<b.length;i++) b[i].className = b[i].getAttribute('data-w') === w ? 'on' : '';
+}
+$('papel').onclick = function(ev){ var w = ev.target.getAttribute('data-w'); if(w) papel(w); };
+$('bImprimir').onclick = function(){ window.print(); };
+$('bCerrar').onclick = function(){ $('hListo').style.display = 'none'; ACTUAL = null; };
+
+/* ---- mi carro y mis ventas ---- */
+function pintaOtras(){
+  var h = '', i, j, n = 0, t, l = [], s = MIO.saldo || {}, id, vs, v, hoy = new Date().toDateString(), vh = 0, ch = 0;
+  for(id in s) if(s.hasOwnProperty(id) && trae(id) !== 0){ j = prod(id); l.push([j ? j.nombre : 'Producto apagado', trae(id)]); }
+  l.sort(function(a, b){ return a[0] < b[0] ? -1 : 1; });
+  for(i=0;i<l.length;i++){ n += l[i][1]; h += '<div class="ren"><span class="crece">' + esc(l[i][0]) + '</span><b class="' + (l[i][1] < 0 ? 'mal-t' : '') + '">' + l[i][1] + '</b></div>'; }
+  $('s-carro').innerHTML = l.length ? '<div class="tot"><span class="crece">Traes</span><span>' + n + ' cajas</span></div>' + h : '<p>No traes nada cargado. La oficina te carga el carro desde el panel.</p>';
+
+  vs = []; for(i=COLA.length-1;i>=0;i--) vs.push(COLA[i]);
+  for(i=0;i<(MIO.ventas || []).length;i++){ v = MIO.ventas[i]; for(j=0;j<COLA.length;j++) if(COLA[j].id === v.id) break; if(j === COLA.length) vs.push(v); }
+  VENTAS = vs; h = '';
+  for(i=0;i<vs.length;i++){
+    v = vs[i]; var can = v.estado === 'cancelado';
+    if(!can && new Date(v.creado).toDateString() === hoy){ vh += Number(v.total); ch += Number(v.pagado); }
+    t = can ? '<span class="et ro">Cancelada</span>' : v.factura ? '<span class="et">Factura ' + esc(v.factura) + '</span>' : v.folio ? '<span class="et am">Sin factura</span>' : '<span class="et am">En el tel&eacute;fono</span>';
+    h += '<div class="venta"><div class="fila"><b class="crece">' + esc(v.tienda) + '</b><b>' + money(v.total) + '</b></div><div class="m">' + cuando(v.creado) + ' &middot; ' + NPAGO[v.pago] +
+         (!can && v.total - v.pagado > 0.004 ? ' &middot; <span class="mal-t">debe ' + money(v.total - v.pagado) + '</span>' : '') + '</div>' + t +
+         (can ? '' : '<div><button class="gris" data-ver="' + i + '">Ver e imprimir</button>' + (v.folio && !v.factura ? '<button class="gris" data-an="' + i + '">Cancelar venta</button>' : '') + '</div>') + '</div>';
+  }
+  $('s-ventas').innerHTML = '<div class="tot"><span class="crece">Hoy vendiste</span><span>' + money(vh) + '</span></div><div class="ren"><span class="crece">Hoy cobraste</span><b>' + money(ch) + '</b></div>' + (h || '<p>Todav&iacute;a no hay ventas.</p>');
+}
+var VENTAS = [];
+$('s-ventas').onclick = function(ev){
+  var e = ev.target, i = e.getAttribute('data-ver'), v;
+  if(i !== null){ v = VENTAS[i]; v.total = Number(v.total); v.pagado = Number(v.pagado); abreListo(v); return; }
+  i = e.getAttribute('data-an'); if(i === null) return;
+  if(e.getAttribute('data-si') !== '1'){ e.setAttribute('data-si', '1'); e.innerHTML = 'Toca otra vez para cancelarla'; return; }
+  v = VENTAS[i]; e.disabled = true;
+  pide('POST', '/rest/v1/rpc/gd_carro_anula', {p_id: v.id}, function(st, d){
+    if(st === 200){ for(var j=0;j<COLA.length;j++) if(COLA[j].id === v.id){ COLA.splice(j, 1); break; } guardaCola(); pintaPend(); traeMio(); }
+    else { dice(st === 0 ? 'Sin se&ntilde;al: no se cancel&oacute;. Intenta otra vez.' : esc((d && d.message) || 'No se pudo cancelar.'), true); window.scrollTo(0, 0); traeMio(); }
+  });
+};
+
+/* ---- traer lo fresco ---- */
+function traeMio(){
+  pide('POST', '/rest/v1/rpc/gd_carro_mio', {}, function(st, d){
+    if(st === 401){ alEntrar(); return; }
+    if(st === 200 && d){
+      if(!d.carro){ try { localStorage.removeItem('gdp_carro'); } catch(e){} alEntrar(); return; }
+      /* Lo que la oficina ya cancelo o ya facturo no se sigue intentando. */
+      var i, j, vv = d.ventas || [], antes = COLA.length;
+      for(i=0;i<vv.length;i++) if(vv[i].factura || vv[i].estado === 'cancelado') for(j=COLA.length-1;j>=0;j--) if(COLA[j].id === vv[i].id) COLA.splice(j, 1);
+      if(COLA.length !== antes){ guardaCola(); pintaPend(); }
+      d.ruta = d.ruta || ''; MIO = d; pon(k('mio'), MIO); $('quien').innerHTML = esc(MIO.nombre);
+    }
+    pintaOtras(); if(document.activeElement && document.activeElement.id === 'nuevoPr') return; pinta();
+  });
+}
+function traeTodo(tabla, k2, pone, desde, junto){
+  desde = desde || 0; junto = junto || [];
+  pide('GET', '/rest/v1/' + tabla + '&limit=1000&offset=' + desde, null, function(st, d){
+    if(st !== 200 || !d) return;
+    junto = junto.concat(d);
+    if(d.length === 1000){ traeTodo(tabla, k2, pone, desde + 1000, junto); return; }
+    if(junto.length){ pon(k(k2), junto); pone(junto); }
+  });
+}
+function fresco(){
+  traeTodo('gd_catalogo?select=id,nombre,categoria,precio,foto,upc&order=nombre,id', 'cat', function(l){ P = l; pinta(); pintaOtras(); });
+  traeTodo('gd_tiendas?select=id,nombre,ciudad,ruta&activo=eq.true&order=nombre,id', 'tiendas', function(l){ TIENDAS = l; });
+  if(V.tienda_id) traePrecios(V.tienda_id);
+}
+function ve(s){
+  var b = document.querySelectorAll('.tabs button'), i;
+  for(i=0;i<b.length;i++){ var d = b[i].getAttribute('data-s'); b[i].className = d === s ? 'on' : ''; $('s-' + d).className = 'sec' + (d === s ? ' on' : ''); }
+  pintaOtras(); barra(); window.scrollTo(0, 0);
+}
+document.querySelector('.tabs').onclick = function(ev){ var s = ev.target.getAttribute('data-s'); if(s) ve(s); };
+$('bSalir').onclick = function(){
+  if(COLA.length && this.getAttribute('data-si') !== '1'){ this.setAttribute('data-si', '1'); FIJO = true; dice('Tienes ventas sin terminar de subir. Si sales se quedan guardadas en este tel&eacute;fono hasta que vuelvas a entrar con tu usuario. Toca <b>Salir</b> otra vez para salir.', true); return; }
+  try { var q = ['gdp_tok','gdp_ref','gdp_rol','gdp_nom','gdp_carro'], i; for(i=0;i<q.length;i++) localStorage.removeItem(q[i]); } catch(e){}
+  alEntrar();
+};
+if(!YO) alEntrar();
+else {
+  $('quien').innerHTML = esc(MIO.nombre || txt('gdp_nom') || 'Mi carro');
+  papel(); pintaTienda(); pinta(); pintaOtras(); pintaPend(); fresco(); sube();
+  setInterval(function(){ if(COLA.length) sube(); }, 45000);
+  window.addEventListener('online', function(){ sube(); });
+  if('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('carro-sw.js', {scope: 'carro.html'}).catch(function(){});
+}
+</script>
+</body>
+</html>

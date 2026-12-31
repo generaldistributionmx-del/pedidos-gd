@@ -278,6 +278,7 @@ h2{font-size:14px;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;
   <div class="tabs">
     <button class="tab on" data-sec="pedidos">Pedidos</button>
     <button class="tab" data-sec="bodega">Bodega</button>
+    <button class="tab" data-sec="carros">Carros</button>
     <button class="tab" data-sec="tiendas">Tiendas</button>
     <button class="tab" data-sec="whatsapp">Clientes por WhatsApp</button>
     <button class="tab" data-sec="productos">Productos</button>
@@ -300,6 +301,10 @@ h2{font-size:14px;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;
 
     <div class="panel-sec" id="sec-bodega">
       <div id="bodega"><div class="cargando">Cargando&hellip;</div></div>
+    </div>
+
+    <div class="panel-sec" id="sec-carros">
+      <div id="carros"><div class="cargando">Cargando&hellip;</div></div>
     </div>
 
     <div class="panel-sec" id="sec-reportes">
@@ -3525,6 +3530,128 @@ function waGuarda(){
   else req('POST', SB + '/rest/v1/gd_clientes_wa', cuerpo, true, ok, mal);
 }
 
+/* ==== CARROS (Manuel, 30/dic/2026) ====
+   Cargar el carro NO es una venta: la mercancia cambia de lugar. No toca
+   QuickBooks ni la existencia; eso baja con la factura de cada tienda. */
+var CV = [], CSEL = '', CMODO = 'carga', CRES = [], CLOTE = '', CCANT = {}, CVEN = [], CDIF = [], CCONF = false;
+function cEsc(s){ return String(s === null || s === undefined ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function cId(){ var h = '0123456789abcdef', s = '', i; for(i=0;i<36;i++) s += (i===8||i===13||i===18||i===23) ? '-' : i===14 ? '4' : i===19 ? h.charAt(8+Math.floor(Math.random()*4)) : h.charAt(Math.floor(Math.random()*16)); return s; }
+function cReq(met, ruta, cuerpo, ok, mal){
+  req(met, SB + ruta, cuerpo, true, ok, function(st, d){
+    if(st === 401){ refresca(function(){ req(met, SB + ruta, cuerpo, true, ok, mal); }, salir); return; }
+    mal(st, d);
+  });
+}
+function cError(st, d){ return st === 0 ? 'Sin conexi&oacute;n. Intenta otra vez.' : cEsc((d && (d.message || d.error)) || 'No se pudo.'); }
+function cargaCarros(){
+  cReq('GET', '/rest/v1/gd_perfiles?select=*&activo=eq.true&order=nombre', null, function(d){
+    CV = d || []; var i, hay = false;
+    for(i=0;i<CV.length;i++) if(CV[i].carro && CV[i].id === CSEL) hay = true;
+    if(!hay){ CSEL = ''; for(i=0;i<CV.length;i++) if(CV[i].carro){ CSEL = CV[i].id; break; } }
+    CLOTE = CLOTE || cId(); cTrae();
+  }, function(st, d){ $('carros').innerHTML = '<div class="msg mal" style="display:block">' + cError(st, d) + '</div>'; });
+}
+function cTrae(){
+  if(!CSEL){ cPinta(); return; }
+  cReq('POST', '/rest/v1/rpc/gd_carro_resumen', {p_vendedor: CSEL}, function(d){
+    CRES = d || [];
+    cReq('GET', '/rest/v1/gd_carro_ventas?select=*,gd_pedidos!inner(id,folio,tienda,total,estado,creado,qb_invoice_num)&vendedor_id=eq.' + CSEL + '&order=creado.desc&limit=100', null,
+      function(v){ CVEN = v || []; cDifs(); }, function(){ CVEN = []; cDifs(); });
+  }, function(st, d){ $('carros').innerHTML = '<div class="msg mal" style="display:block">' + cError(st, d) + '</div>'; });
+}
+/* Lo que falto o sobro al contar y todavia no se corrige en QuickBooks. */
+function cDifs(){
+  cReq('GET', '/rest/v1/gd_carro_mov?select=producto_id,cantidad&tipo=eq.conteo&ajustado=is.false&vendedor_id=eq.' + CSEL, null, function(d){
+    var m = {}, i; CDIF = [];
+    for(i=0;i<(d || []).length;i++) m[d[i].producto_id] = (m[d[i].producto_id] || 0) + d[i].cantidad;
+    for(i=0;i<CRES.length;i++) if(m[CRES[i].producto_id]) CDIF.push([CRES[i].nombre, m[CRES[i].producto_id]]);
+    cPinta(cMsg, true); cMsg = '';
+  }, function(){ CDIF = []; cPinta(cMsg, true); cMsg = ''; });
+}
+var cMsg = '';
+function cArranco(){ for(var i=0;i<CRES.length;i++) if(CRES[i].en_este !== 0) return true; return CVEN.length > 0; }
+var CMOD = {inicial:['Lo que ya tra&iacute;a', 'Cuenta lo que trae hoy, <b>antes</b> de cargarle. Solo se hace una vez.'],
+            carga:['Cargar', 'Lo que sale de la bodega y se sube al carro.'],
+            regreso:['Regresar', 'Lo que baja del carro y vuelve a la bodega.'],
+            conteo:['Contar', 'Escribe lo que <b>de verdad</b> hay en el carro. Se guarda la diferencia.']};
+function cPinta(msg, bien){
+  var h = '', i, r, t, m, hay = 0, ops = '';
+  if(msg) h += '<div class="msg ' + (bien ? 'bien' : 'mal') + '" style="display:block">' + msg + '</div>';
+  if(CSEL){
+    h += '<h2>&iquest;De qui&eacute;n es el carro?</h2><div class="chips" style="padding:6px 0">';
+    for(i=0;i<CV.length;i++) if(CV[i].carro) h += '<button class="chip' + (CV[i].id === CSEL ? ' on' : '') + '" data-cv="' + CV[i].id + '">' + cEsc(CV[i].nombre) + '</button>';
+    h += '</div><div class="chips" style="padding:0 0 6px">';
+    for(m in CMOD) if(m !== 'inicial' || !cArranco()) h += '<button class="chip' + (m === CMODO ? ' on' : '') + '" data-cm="' + m + '">' + CMOD[m][0] + '</button>';
+    h += '</div><div class="card"><p class="ayuda">' + CMOD[CMODO][1] + '</p>';
+    h += '<table style="width:100%;border-collapse:collapse;font-size:14px"><tr style="text-align:right;color:#6b7280"><td style="text-align:left">Producto</td><td>Bodega</td><td>Carro</td><td>Total</td><td></td></tr>';
+    for(i=0;i<CRES.length;i++){ r = CRES[i]; hay += r.en_este;
+      h += '<tr style="border-top:1px solid #eceef1;text-align:right"><td style="text-align:left;padding:7px 4px 7px 0">' + cEsc(r.nombre) + '</td><td' + (r.bodega < 0 ? ' style="color:#b91c1c"' : '') + '>' + r.bodega + '</td><td style="font-weight:700' + (r.en_este < 0 ? ';color:#b91c1c' : '') + '">' + r.en_este + '</td><td>' + r.total + '</td>' +
+           '<td style="width:76px;padding-left:8px"><input inputmode="numeric" data-cq="' + r.producto_id + '" value="' + (CCANT[r.producto_id] !== undefined ? CCANT[r.producto_id] : '') + '" style="margin:0;padding:8px;text-align:center"></td></tr>'; }
+    h += '</table><p class="ayuda" style="margin-top:10px">En el carro: <b>' + hay + '</b> cajas. <b>Total</b> es lo que dice QuickBooks desde el &uacute;ltimo refresh, ya quitando lo que se vendi&oacute; del carro.</p>';
+    if(CCONF){ t = cLineas(); var pz = 0, li = ''; for(i=0;i<t.length;i++){ pz += t[i].cantidad; li += '<div class="ln"><div class="a">' + cEsc(t[i].nombre) + '</div><div class="b"><b>' + t[i].cantidad + '</b></div></div>'; }
+      h += '<div class="nota"><b>' + CMOD[CMODO][0] + '</b>: ' + pz + ' cajas' + li + '</div><button data-csi="1">S&iacute;, guardar</button><button class="mini" data-cno="1">Corregir</button>'; }
+    else h += '<button data-cg="1">Revisar y guardar</button>';
+    h += '</div>';
+    if(CDIF.length){
+      h += '<h2>No cuadr&oacute; al contar</h2><div class="card">';
+      for(i=0;i<CDIF.length;i++) h += '<div class="ln"><div class="a">' + cEsc(CDIF[i][0]) + '</div><div class="b"><b>' + (CDIF[i][1] < 0 ? 'Faltan ' + (-CDIF[i][1]) : 'Sobran ' + CDIF[i][1]) + '</b></div></div>';
+      h += '<p class="ayuda" style="margin-top:10px">QuickBooks todav&iacute;a no sabe de esto. Corrige ah&iacute; la existencia, haz el refresh, y luego toca el bot&oacute;n.</p><button data-cya="1">Ya lo correg&iacute; en QuickBooks</button></div>';
+    }
+    h += '<h2>Sus ventas</h2><div class="card">' + cVentas() + '</div>';
+  }
+  for(i=0;i<CV.length;i++) if(!CV[i].carro && CV[i].rol === 'vendedor') ops += '<option value="' + CV[i].id + '">' + cEsc(CV[i].nombre) + '</option>';
+  h += '<h2>&iquest;Qui&eacute;n vende desde su carro?</h2><div class="card"><p class="ayuda">Primero dalo de alta en <b>Equipo</b> como vendedor. Al ponerle carro, su aplicaci&oacute;n abre directo en su carro y puede facturar sus ventas.</p>' +
+       (ops ? '<select id="cNuevo" style="width:100%;padding:12px;font-size:16px;border:1px solid #d5d9df;border-radius:8px;margin-bottom:8px"><option value="">Escoge al vendedor&hellip;</option>' + ops + '</select>' +
+       '<input id="cRuta" placeholder="Su ruta, como en QuickBooks (ej. Denver)" autocomplete="off"><button data-cpon="1">Ponerle carro</button>' : '<p>No hay m&aacute;s vendedores.</p>') + '</div>';
+  $('carros').innerHTML = h;
+}
+function cVentas(){
+  var h = '', dia = '', i, v, p, suma = {}, d, N = {efectivo:'Efectivo', cheque:'Cheque', money_order:'Money order', tarjeta:'Tarjeta', debe:'Queda a deber'}, k;
+  if(!CVEN.length) return '<p class="ayuda">Todav&iacute;a no vende nada.</p>';
+  for(i=0;i<CVEN.length;i++){ v = CVEN[i]; p = v.gd_pedidos; if(p.estado === 'cancelado') continue; d = new Date(p.creado).toLocaleDateString(); suma[d] = suma[d] || {}; suma[d][v.pago] = (suma[d][v.pago] || 0) + Number(v.pagado); }
+  for(i=0;i<CVEN.length;i++){ v = CVEN[i]; p = v.gd_pedidos; d = new Date(p.creado).toLocaleDateString();
+    if(d !== dia){ dia = d; h += '<div class="ruta">' + d; for(k in (suma[d] || {})) if(suma[d][k]) h += ' &middot; ' + N[k] + ' ' + money(suma[d][k]); h += '</div>'; }
+    h += '<div class="persona"><div class="a"><b>' + cEsc(p.tienda) + '</b><div class="meta">Folio ' + p.folio + ' &middot; ' + N[v.pago] + (v.referencia ? ' #' + cEsc(v.referencia) : '') +
+         (p.estado === 'cancelado' ? ' &middot; CANCELADA' : p.qb_invoice_num ? ' &middot; Factura ' + cEsc(p.qb_invoice_num) : ' &middot; <span class="ojo">Sin factura</span>') +
+         (p.estado !== 'cancelado' && p.total - v.pagado > 0.004 ? '<br><span style="color:#b91c1c">Debe ' + money(p.total - v.pagado) + '</span>' : '') + '</div></div><div class="b"><b>' + money(Number(p.total)) + '</b>' +
+         (p.estado !== 'cancelado' && !p.qb_invoice_num ? '<br><button class="mini" data-cf="' + p.id + '">Hacer factura</button>' : '') + '</div></div>'; }
+  return h;
+}
+function cLineas(){
+  var l = [], i, v, n;
+  for(i=0;i<CRES.length;i++){ v = CCANT[CRES[i].producto_id]; if(v === undefined || v === '') continue; n = Number(v);
+    if(n !== Math.floor(n) || n < 0) return null; if(n === 0 && CMODO !== 'conteo') continue;
+    l.push({producto_id: CRES[i].producto_id, nombre: CRES[i].nombre, cantidad: n}); }
+  return l;
+}
+function cGuarda(){
+  var l = cLineas(), q = [], i, modo = CMODO; for(i=0;i<l.length;i++) q.push({producto_id: l[i].producto_id, cantidad: l[i].cantidad});
+  cReq('POST', '/rest/v1/rpc/gd_carro_mueve', {p_lote: CLOTE, p_vendedor: CSEL, p_tipo: modo, p_lineas: q}, function(){
+    CLOTE = cId(); CCANT = {}; CCONF = false; if(modo === 'inicial') CMODO = 'carga';
+    cMsg = '&#10003; Guardado: ' + CMOD[modo][0] + '.'; cTrae(); window.scrollTo(0,0);
+  }, function(st, d){ CCONF = false; cPinta(cError(st, d), false); window.scrollTo(0,0); });
+}
+document.addEventListener('input', function(e){ var q = e.target.getAttribute && e.target.getAttribute('data-cq'); if(q) CCANT[q] = e.target.value.replace(/\s/g, ''); });
+document.addEventListener('click', function(e){
+  var el = e.target, v; if(!el.getAttribute) return;
+  if((v = el.getAttribute('data-cv'))){ CSEL = v; CCANT = {}; CCONF = false; CMODO = 'carga'; CLOTE = cId(); cTrae(); }
+  else if((v = el.getAttribute('data-cm'))){ CMODO = v; CCONF = false; CLOTE = cId(); cPinta(); }
+  else if(el.getAttribute('data-cg')){ v = cLineas(); if(!v || !v.length){ cPinta(v ? 'Escribe cu&aacute;ntas cajas.' : 'Las cantidades tienen que ser n&uacute;meros enteros.', false); window.scrollTo(0,0); return; } CCONF = true; cPinta(); }
+  else if((v = el.getAttribute('data-cya'))){
+    if(v === '1'){ el.setAttribute('data-cya', '2'); el.innerHTML = 'Toca otra vez para confirmar'; return; }
+    el.disabled = true;
+    cReq('POST', '/rest/v1/rpc/gd_carro_ajustado', {p_vendedor: CSEL}, function(){ cMsg = '&#10003; Diferencias marcadas como corregidas.'; cTrae(); window.scrollTo(0,0); }, function(st, d){ cPinta(cError(st, d), false); window.scrollTo(0,0); }); }
+  else if(el.getAttribute('data-cno')){ CCONF = false; cPinta(); }
+  else if(el.getAttribute('data-csi')){ el.disabled = true; cGuarda(); }
+  else if((v = el.getAttribute('data-cf'))){ el.disabled = true; el.innerHTML = 'Haciendo&hellip;';
+    cReq('POST', '/functions/v1/gd-quickbooks', {accion: 'factura_carro', pedido: v}, function(d){
+      var pr = d && d.resumen && d.resumen.problemas; if(d && d.ok && d.invoice){ cTrae(); return; }
+      cPinta(cEsc((pr && pr.join(' ')) || (d && d.error) || 'QuickBooks no contest\u00f3.'), false); window.scrollTo(0,0);
+    }, function(st, d){ cPinta(cError(st, d), false); window.scrollTo(0,0); }); }
+  else if(el.getAttribute('data-cpon')){ v = $('cNuevo').value; if(!v || !$('cRuta').value){ cPinta('Escoge al vendedor y escribe su ruta.', false); return; }
+    cReq('PATCH', '/rest/v1/gd_perfiles?id=eq.' + v, {carro: true, ruta: $('cRuta').value.replace(/^\s+|\s+$/g, '')}, function(){ CSEL = v; CMODO = 'inicial'; cargaCarros(); }, function(st, d){ cPinta(cError(st, d), false); }); }
+});
+
 /* ---- eventos ---- */
 document.addEventListener('click', function(e){
   var el = e.target;
@@ -3549,6 +3676,7 @@ document.addEventListener('click', function(e){
         $('sec-' + sec).className = 'panel-sec on';
         if(sec === 'equipo')    cargaEquipo();
         if(sec === 'bodega')    cargaBodega();
+        if(sec === 'carros')    cargaCarros();
         if(sec === 'reportes')  cargaReportes();
         if(sec === 'tiendas')   cargaTiendas();
         if(sec === 'whatsapp')  cargaWa();

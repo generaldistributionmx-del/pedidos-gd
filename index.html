@@ -378,11 +378,18 @@ function esModoVendedor(){ return !param('t') && !MODO_CLIENTE; }
 function idDelToken(t){
   try { return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).sub || ''; } catch(e){ return ''; }
 }
+/* El que vende desde su carro (Salvador) usa carro.html, con el mismo usuario y
+   la misma liga (Manuel, 30/dic/2026). A los demas no les cambia nada. */
+function alCarro(){
+  var c = ''; try { c = localStorage.getItem('gdp_carro') || ''; } catch(e){}
+  if(!c || !soyDelEquipo() || !esModoVendedor()) return false;
+  window.location.replace('carro.html'); return true;
+}
 function traePerfil(listo){
   var t = tokenDelEquipo(), id = idDelToken(t);
   if(!t || !id){ listo(false); return; }
   var x = new XMLHttpRequest();
-  x.open('GET', SB_URL + '/gd_perfiles?select=nombre,rol,activo&id=eq.' + id, true);
+  x.open('GET', SB_URL + '/gd_perfiles?select=*&id=eq.' + id, true);
   x.setRequestHeader('apikey', SB_KEY);
   x.setRequestHeader('Authorization', 'Bearer ' + t);
   x.onreadystatechange = function(){
@@ -391,6 +398,7 @@ function traePerfil(listo){
     try { d = JSON.parse(x.responseText); } catch(e){}
     if(x.status >= 200 && x.status < 300 && d && d.length && d[0].activo){
       try { localStorage.setItem('gdp_rol', d[0].rol || ''); localStorage.setItem('gdp_nom', d[0].nombre || ''); } catch(e){}
+      if(d[0].carro){ try { localStorage.setItem('gdp_carro', '1'); } catch(e){} if(alCarro()) return; }
       listo(true);
     } else if(x.status === 401){
       listo(null);   /* sesion vencida: se queda como estaba, no se saca a nadie a media venta */
@@ -751,7 +759,7 @@ function haceEntrar(){
 
 function salirDeAqui(){
   borraSesion();
-  try { localStorage.removeItem('gdp_rol'); localStorage.removeItem('gdp_nom'); } catch(e){}
+  try { localStorage.removeItem('gdp_rol'); localStorage.removeItem('gdp_nom'); localStorage.removeItem('gdp_carro'); } catch(e){}
   var ve = document.getElementById('vendedor'); if(ve && esModoVendedor()){ ve.value = ''; ve.readOnly = false; }
   revisaCandado();
   pintaQuienSoy();

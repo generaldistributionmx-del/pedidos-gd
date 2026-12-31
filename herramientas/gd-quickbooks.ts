@@ -89,7 +89,9 @@ async function base(ruta: string, opciones: RequestInit = {}) {
 
 // ---------- quien esta llamando ----------
 // Devuelve el id del usuario SOLO si trae sesion valida y es dueno activo.
-async function quienLlama(req: Request): Promise<string> {
+// accion 'factura_carro' (Manuel, 30/dic/2026): el vendedor que trae carro
+// factura SU venta desde la calle. Es lo unico que puede pedir de QuickBooks.
+async function quienLlama(req: Request): Promise<{ id: string; oficina: boolean; carro: boolean }> {
   const auth = req.headers.get("Authorization") ?? "";
   if (!auth.toLowerCase().startsWith("bearer ")) {
     throw new Error("401|Entra al panel primero.");
@@ -101,11 +103,14 @@ async function quienLlama(req: Request): Promise<string> {
   const u = await r.json();
   if (!u?.id) throw new Error("401|Tu sesion ya vencio. Vuelve a entrar al panel.");
 
-  const perfil = await base(`gd_perfiles?select=rol,activo&id=eq.${u.id}`);
-  if (!perfil?.length || !perfil[0].activo || !["dueno", "oficina"].includes(perfil[0].rol)) {
+  const perfil = await base(`gd_perfiles?select=rol,activo,carro&id=eq.${u.id}`);
+  const p = perfil?.[0];
+  const oficina = !!p?.activo && ["dueno", "oficina"].includes(p.rol);
+  const carro = !!p?.activo && !!p.carro;
+  if (!oficina && !carro) {
     throw new Error("403|Solo el dueno o la oficina pueden usar QuickBooks.");
   }
-  return u.id as string;
+  return { id: u.id as string, oficina, carro };
 }
 
 function faltanSecretos() {
@@ -585,13 +590,21 @@ async function planInvoice(token: string, realm: string, pedidoId: string) {
   // Solo se busca la categoria de los renglones que no la traen y cuyo
   // producto_id es un id de gd_productos (uuid); la app vieja guardaba otros ids.
   const esUuid = (x: unknown) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(x ?? ""));
-  const sinCat = vivas.filter((l: Record<string, any>) => !l.categoria && esUuid(l.producto_id)).map((l: Record<string, any>) => String(l.producto_id));
+  // Manuel, 18/dic/2026: "no me deja facturar". El renglon guarda el nombre
+  // que tenia el producto el dia del pedido ("Mazapan 12/30"); si despues se
+  // renombro en QuickBooks ("20/30"), ya no se hallaba. Por eso tambien se trae
+  // el nombre ACTUAL de cada producto, y si el viejo no esta, se busca con ese.
+  const conId = vivas.filter((l: Record<string, any>) => esUuid(l.producto_id)).map((l: Record<string, any>) => String(l.producto_id));
   const catDe = new Map<string, string>();
-  if (sinCat.length) {
+  const nombreDe = new Map<string, string>();
+  if (conId.length) {
     try {
-      const ps = await base(`gd_productos?select=id,categoria&id=in.(${[...new Set(sinCat)].join(",")})`) ?? [];
-      for (const x of ps) catDe.set(String(x.id), String(x.categoria ?? ""));
-    } catch (_e) { /* sin categoria: esos renglones van al final, el invoice sale igual */ }
+      const ps = await base(`gd_productos?select=id,categoria,nombre&id=in.(${[...new Set(conId)].join(",")})`) ?? [];
+      for (const x of ps) {
+        catDe.set(String(x.id), String(x.categoria ?? ""));
+        if (x.nombre) nombreDe.set(String(x.id), String(x.nombre));
+      }
+    } catch (_e) { /* sin categoria ni nombre actual: se busca solo por el nombre guardado */ }
   }
   const ORDEN_DEPTO = ["dulces", "snacks", "bebidas", "helados", "abarrotes", "bulk", "otros"];
   const lugar = (c: string) => {
@@ -600,11 +613,17 @@ async function planInvoice(token: string, realm: string, pedidoId: string) {
   };
   const lineas = vivas
     .map((l: Record<string, any>) => {
-      const it = porNombre.get(norm(limpia(l.producto)));
+      let it = porNombre.get(norm(limpia(l.producto)));
+      let producto = l.producto;
+      const actual = nombreDe.get(String(l.producto_id));
+      if (!it && actual) {
+        it = porNombre.get(norm(limpia(actual)));
+        if (it) producto = actual;
+      }
       const cant = Number(l.cantidad);
       const precio = Number(l.precio);
       return {
-        producto: l.producto, cantidad: cant, precio,
+        producto, cantidad: cant, precio,
         categoria: l.categoria || catDe.get(String(l.producto_id)) || "",
         importe: Math.round(cant * precio * 100) / 100,
         surtido: Number(l.surtido), item_id: it ? String(it.Id) : null,
@@ -625,6 +644,8 @@ async function planInvoice(token: string, realm: string, pedidoId: string) {
     const c = campoDe(rol);
     // En QuickBooks la ruta se escribe sin la palabra (Colorado, Provo...): la
     // app dice "Ruta Colorado" y aqui se le quita "Ruta " para que cuadre.
+    // Sin vendedor (o sin ruta) no se manda nada: antes salia "Sales Rep: null".
+    if (valor == null || String(valor).trim() === "") continue;
     const texto = rol === "ruta" ? String(valor).replace(/^ruta\s+/i, "") : String(valor);
     if (c && texto) extras.push({ DefinitionId: String(c.campo_id), Name: c.campo, Type: "StringType", StringValue: texto.slice(0, 31) });
   }
@@ -804,8 +825,10 @@ Deno.serve(async (req) => {
 
   // ---------- 2. todo lo demas: lo pide el panel, con sesion de dueno ----------
   let usuario: string;
+  let quien: Awaited<ReturnType<typeof quienLlama>>;
   try {
-    usuario = await quienLlama(req);
+    quien = await quienLlama(req);
+    usuario = quien.id;
   } catch (e) {
     const [cod, msg] = String(e.message ?? e).split("|");
     return json({ ok: false, error: msg ?? cod }, Number(cod) || 400);
@@ -814,6 +837,9 @@ Deno.serve(async (req) => {
   let cuerpo: Record<string, unknown> = {};
   try { cuerpo = await req.json(); } catch { /* sin cuerpo */ }
   const accion = String(cuerpo.accion ?? "estado");
+  if (!quien.oficina && accion !== "factura_carro") {
+    return json({ ok: false, error: "Solo el dueno o la oficina pueden usar QuickBooks." }, 403);
+  }
 
   try {
     // --- esta todo puesto? Lo contesta el proceso, no el panel de Supabase ---
@@ -882,6 +908,7 @@ Deno.serve(async (req) => {
         }, 400);
       }
       const deVerdad = cuerpo.de_verdad === true;
+      const empezo = new Date().toISOString();
       const auth = req.headers.get("Authorization")!;
 
       // --- FRENO 1: la empresa de pruebas de Intuit NUNCA aplica de verdad ---
@@ -952,6 +979,12 @@ Deno.serve(async (req) => {
       const resumen = deVerdad
         ? await rpc(auth, "gd_qb_aplicar", { p_de_verdad: true })
         : ensayo;
+      // Para el carro: lo facturado antes de esta hora ya viene descontado.
+      if (deVerdad) {
+        await base("gd_qb_conexion?id=eq.1", {
+          method: "PATCH", body: JSON.stringify({ ultimo_catalogo: empezo }),
+        }).catch(() => {});
+      }
 
       return json({
         ok: true,
@@ -1054,13 +1087,25 @@ Deno.serve(async (req) => {
     }
 
     // --- el invoice de un pedido de bodega: primero el ensayo, luego de verdad ---
-    if (accion === "invoice") {
+    if (accion === "invoice" || accion === "factura_carro") {
       if (faltanSecretos()) {
         return json({ ok: false, error: "Faltan los secretos QB_CLIENT_ID y QB_CLIENT_SECRET en Supabase." }, 400);
       }
       const pedidoId = String(cuerpo.pedido ?? "");
       if (!pedidoId) return json({ ok: false, error: "Falta el pedido." }, 400);
-      const deVerdad = cuerpo.de_verdad === true;
+      const deVerdad = accion === "factura_carro" || cuerpo.de_verdad === true;
+      if (accion === "factura_carro") {
+        // Tiene que ser una venta de carro y, si no es oficina, SUYA.
+        const v = (await base(`gd_carro_ventas?select=vendedor_id&pedido_id=eq.${encodeURIComponent(pedidoId)}`))?.[0];
+        if (!v || (!quien.oficina && v.vendedor_id !== quien.id)) {
+          return json({ ok: false, error: "Esa venta no es tuya." }, 403);
+        }
+        // El telefono pregunta otra vez si se le fue la senal: se le contesta la misma factura.
+        const ya = (await base(`gd_pedidos?select=qb_invoice_id,qb_invoice_num,qb_invoice_total&id=eq.${encodeURIComponent(pedidoId)}`))?.[0];
+        if (ya?.qb_invoice_num) {
+          return json({ ok: true, de_verdad: true, invoice: { id: ya.qb_invoice_id, numero: ya.qb_invoice_num, total: ya.qb_invoice_total } });
+        }
+      }
       const acceso = await accesoFresco();
       const plan = await planInvoice(acceso.token, acceso.realm, pedidoId);
       if (!deVerdad || plan.problemas.length) {
