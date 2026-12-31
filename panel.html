@@ -3685,10 +3685,12 @@ function ePend(l, f){ var n = 0, i; for(i=0;i<l.length;i++) if(f(l[i])) n++; ret
 function ePinta(){
   if(!ED) return;
   var h = '', m, n = {revisar: ED.revisar.length, regreso: ePend(ED.regreso, function(c){ return !c.recibido_el || eFalta(c) || (c.malo && !c.baja_el); }), dinero: ED.pagos.length + ePend(ED.depositos, eDepFalta), deben: ED.deben.length, asignar: ED.por_entregar.length},
-      N = {revisar:'Por revisar', regreso:'Regreso a bodega', dinero:'Dinero', deben:'Pendientes de pago', asignar:'Asignar', ajustes:'Ajustes'};
+      N = {asignar:'Cargar facturas', revisar:'Por revisar', regreso:'Regreso a bodega', dinero:'Dinero', deben:'Pendientes de pago', ajustes:'Ajustes'}, rp = eReparten();
   if(EMSG){ h += '<div class="msg ' + (EBIEN ? 'bien' : 'mal') + '" style="display:block">' + EMSG + '</div>'; EMSG = ''; }
   h += '<div class="chips">'; for(m in N) h += '<button class="chip' + (m === EVER ? ' on' : '') + '" data-ev="' + m + '">' + N[m] + (n[m] ? ' (' + n[m] + ')' : '') + '</button>';
   h += '</div>';
+  /* Manuel, 30/dic: el boton para cargarle las facturas al que reparte estaba escondido. */
+  if(EVER !== 'asignar' && EVER !== 'ajustes') h += '<button data-ecar="1" style="display:block;width:100%;margin:4px 0 14px;font-size:18px;font-weight:700;padding:16px;border:0;border-radius:10px;background:#16a34a;color:#fff;cursor:pointer">&#128666; Cargarle facturas a ' + (rp.length === 1 ? cEsc(rp[0].nombre) : 'quien reparte') + '</button>';
   h += EVER === 'revisar' ? eRevisar() : EVER === 'regreso' ? eRegreso() : EVER === 'dinero' ? eDinero() : EVER === 'deben' ? eDeben() : EVER === 'asignar' ? eAsignar() : eAjustes();
   $('entregas').innerHTML = h;
 }
@@ -3778,7 +3780,7 @@ function eAsignar(){
   var h = '', i, f, r = eReparten(), n = 0, t = 0, q = '';
   if(!r.length) return '<div class="card"><p class="ayuda" style="margin:0">Primero escoge en <b>Ajustes</b> qui&eacute;n reparte.</p></div>';
   if(r.length === 1) EQUIEN = r[0].id;
-  h = '<h2>Pasarle facturas</h2><div class="card"><div class="chips" style="padding:0 0 8px">'; for(i=0;i<r.length;i++) h += '<button class="chip' + (EQUIEN === r[i].id ? ' on' : '') + '" data-eq="' + r[i].id + '">' + cEsc(r[i].nombre) + '</button>';
+  h = '<h2>Cargarle facturas' + (r.length === 1 ? ' a ' + cEsc(r[0].nombre) : '') + '</h2><div class="card"><div class="chips" style="padding:0 0 8px">'; for(i=0;i<r.length;i++) h += '<button class="chip' + (EQUIEN === r[i].id ? ' on' : '') + '" data-eq="' + r[i].id + '">' + cEsc(r[i].nombre) + '</button>';
   h += '</div>';
   if(!EFAC) h += '<p class="ayuda">Trae de QuickBooks las facturas sin pagar de los &uacute;ltimos 7 d&iacute;as.</p><button data-ebu="1">Traer facturas</button>';
   else {
@@ -3791,7 +3793,7 @@ function eAsignar(){
     h += '<div class="ln"><div class="a">' + cEsc(f.cliente) + ' &middot; ' + cEsc(f.numero) + '<div class="meta">' + (f.puede_deber ? 'Puede quedar pendiente' : 'Paga al recibir') + '</div><button class="mini" data-equ="' + f.id + '">Quit&aacute;rsela</button></div><div class="b"><b>' + money(f.total) + '</b></div></div>'; }
   return h + (ED.por_entregar.length ? '' : '<p class="ayuda" style="margin:0">Ninguna.</p>') + '</div>';
 }
-function eAsT(n, t){ return n ? 'Pasarle ' + n + (n === 1 ? ' factura' : ' facturas') + ' (' + money(t) + ')' : 'Marca las facturas'; }
+function eAsT(n, t){ return n ? 'Cargarle ' + n + (n === 1 ? ' factura' : ' facturas') + ' (' + money(t) + ')' : 'Marca las facturas'; }
 function eFacs(){
   var h = '', i, f, q = EFIL.toLowerCase(), n = 0;
   for(i=0;i<EFAC.length;i++){ f = EFAC[i]; if(q && (f.cliente + ' ' + f.numero).toLowerCase().indexOf(q) < 0) continue; n++;
@@ -3841,7 +3843,8 @@ document.addEventListener('input', function(e){
 document.addEventListener('click', function(e){
   var el = e.target, v, i, n, t, l; if(!el.getAttribute) return;
   function sigue(m){ return function(){ EMSG = '&#10003; ' + m; EBIEN = true; EABRE = ''; ECOB = ''; eTrae(); window.scrollTo(0, 0); }; }
-  if((v = el.getAttribute('data-ev'))){ EVER = v; EABRE = ''; ECOB = ''; if(v === 'ajustes') cargaEntregas(); else eTrae(); }
+  if(el.getAttribute('data-ecar')){ EVER = 'asignar'; EABRE = ''; ECOB = ''; ePinta(); window.scrollTo(0, 0); v = document.querySelector('[data-ebu]'); if(v) v.click(); }
+  else if((v = el.getAttribute('data-ev'))){ EVER = v; EABRE = ''; ECOB = ''; if(v === 'ajustes') cargaEntregas(); else eTrae(); }
   else if((v = el.getAttribute('data-ef'))) eVerFoto(el, v);
   else if((v = el.getAttribute('data-efi')) !== null){ v = ED.revisar[v].firma; if(/^data:image\/(png|jpeg);base64,/.test(v)) eImg(el, v); else el.innerHTML = 'No se pudo abrir la firma'; }
   else if((v = el.getAttribute('data-eab'))){ EABRE = v; ePinta(); if($('eMot')) $('eMot').focus(); }
@@ -3871,8 +3874,8 @@ document.addEventListener('click', function(e){
   else if(el.getAttribute('data-ebu')){ el.disabled = true; el.innerHTML = 'Trayendo&hellip;';
     cReq('POST', '/functions/v1/gd-quickbooks', {accion: 'entrega_lista', dias: 7}, function(d){ if(!d || !d.ok){ eDice(cEsc((d && d.error) || 'QuickBooks no contest\u00f3.'), false); return; } EFAC = d.facturas; ESEL = {}; EFIL = ''; ePinta(); }, function(st, d){ eDice(cError(st, d), false); }); }
   else if((v = el.getAttribute('data-es'))){ if(el.checked) ESEL[v] = 1; else delete ESEL[v]; n = 0; t = 0; for(i=0;i<EFAC.length;i++) if(ESEL[EFAC[i].id]){ n++; t += EFAC[i].total; } $('eAsB').innerHTML = eAsT(n, t); }
-  else if(el.getAttribute('data-eas')){ l = []; for(v in ESEL) l.push(v); if(!EQUIEN || !l.length){ eDice(EQUIEN ? 'Marca las facturas.' : 'Escoge qui&eacute;n las lleva.', false); return; } el.disabled = true; el.innerHTML = 'Pas&aacute;ndolas&hellip;';
-    cReq('POST', '/functions/v1/gd-quickbooks', {accion: 'entrega_asigna', delivery: EQUIEN, facturas: l}, function(d){ EFAC = null; EBIEN = !!(d && d.ok && !d.problemas.length); EMSG = (d && d.hechas && d.hechas.length ? '&#10003; Pasadas: ' + cEsc(d.hechas.join(', ')) + '. ' : '') + cEsc(d && d.problemas && d.problemas.length ? 'No se pudo: ' + d.problemas.join(' ') : (d && d.ok ? '' : (d && d.error) || '')); eTrae(); window.scrollTo(0, 0); }, function(st, d){ eDice(cError(st, d), false); }); }
+  else if(el.getAttribute('data-eas')){ l = []; for(v in ESEL) l.push(v); if(!EQUIEN || !l.length){ eDice(EQUIEN ? 'Marca las facturas.' : 'Escoge qui&eacute;n las lleva.', false); return; } el.disabled = true; el.innerHTML = 'Carg&aacute;ndolas&hellip;';
+    cReq('POST', '/functions/v1/gd-quickbooks', {accion: 'entrega_asigna', delivery: EQUIEN, facturas: l}, function(d){ EFAC = null; EBIEN = !!(d && d.ok && !d.problemas.length); EMSG = (d && d.hechas && d.hechas.length ? '&#10003; Cargadas: ' + cEsc(d.hechas.join(', ')) + '. ' : '') + cEsc(d && d.problemas && d.problemas.length ? 'No se pudo: ' + d.problemas.join(' ') : (d && d.ok ? '' : (d && d.error) || '')); eTrae(); window.scrollTo(0, 0); }, function(st, d){ eDice(cError(st, d), false); }); }
   else if((v = el.getAttribute('data-equ'))){ if(eDos(el)) eRpc('gd_entrega_quita', {p_factura: v}, function(){ EFAC = null; sigue('Se la quitaste.')(); }); }
   else if((v = el.getAttribute('data-epo'))){ v = v.split('|'); cReq('PATCH', '/rest/v1/gd_perfiles?id=eq.' + v[0], {entrega: v[1] === '1'}, cargaEntregas, function(st, d){ eDice(cError(st, d), false); }); }
   else if((v = el.getAttribute('data-epd'))){ v = v.split('|'); cReq('PATCH', '/rest/v1/gd_tiendas?id=eq.' + v[0], {puede_deber: v[1] === '1'}, function(){ if($('eTq').value) eBuscaT(); eAutor(); }, function(st, d){ eDice(cError(st, d), false); }); }
