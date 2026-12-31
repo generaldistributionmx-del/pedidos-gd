@@ -103,7 +103,10 @@ header button.ojo{background:#facc15;color:#16191d}
 <div id="velo"><div id="hoja"></div></div>
 <script>
 var SB = 'https://ounctklerzpwtmcftuvf.supabase.co', KEY = 'sb_publishable_0p52bWzvqzS87hCn_01xNw_sjm8N8wu';
-var DIAS = 7, CADA = 20000, SEVA = 10; /* minutos que se queda en la pantalla uno ya listo */
+var CADA = 20000;
+/* Nada se quita solo (Manuel, 30/dic/2026). La pantalla empezo este dia: los pedidos atorados de
+   antes de DESDE van en su boton, y los que se terminaron antes de LISTOS ya no salen. */
+var DESDE = '2026-12-23T07:00:00.000Z', LISTOS = '2026-12-30T07:00:00.000Z';
 function $(i){ return document.getElementById(i); }
 function lee(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } }
 function pon(k, v){ try { localStorage.setItem(k, v); } catch(e){} }
@@ -175,19 +178,22 @@ function columna(p){
 
 /* ---- traer ---- */
 var PED = [], VIEJOS = [], CONOCE = null, LATE = {}, RELOJ = null, FIRMA = '', BIEN = 0, OCUPADO = {};
-var SEL = 'select=id,folio,tienda,tienda_id,articulos,total,creado,estado,es_prueba,origen,vendedor,ruta,nota,picking_por,picking_fin,qb_invoice_id,qb_invoice_num,gd_tiendas(ciudad)';
+var SEL = 'select=id,folio,tienda,tienda_id,articulos,total,creado,estado,es_prueba,origen,vendedor,ruta,nota,picking_por,picking_fin,qb_invoice_id,qb_invoice_num,fuera_pantalla,gd_tiendas(ciudad)';
 function dia0(){ var d = new Date(); d.setHours(0, 0, 0, 0); return d; }
 function trae(){
   clearTimeout(RELOJ);
-  var x = new Date(Date.now() - DIAS * 86400000).toISOString(), h = dia0().toISOString();
-  var o = 'or=(and(estado.in.(nuevo,preparando),creado.gte."' + x + '"),and(estado.eq.preparado,picking_fin.gte."' + h + '"),and(estado.eq.preparado,qb_invoice_id.is.null,picking_fin.gte."' + x + '"))';
-  pide('GET', '/rest/v1/gd_pedidos?' + SEL + '&' + encodeURI(o) + '&order=creado.desc&limit=400', null, function(s, d){
+  /* Lo pendiente, lo listo que nadie ha quitado, y lo que se quito hoy (para poder regresarlo). */
+  var y = '(preparado,en_camino,entregado,pagado),picking_fin.gte."' + LISTOS + '"', h = dia0().toISOString();
+  var o = 'or=(and(estado.in.(nuevo,preparando),creado.gte."' + DESDE + '"),and(estado.in.' + y + ',fuera_pantalla.is.null),and(estado.in.' + y + ',fuera_pantalla.gte."' + h + '"))';
+  pide('GET', '/rest/v1/gd_pedidos?' + SEL + '&' + encodeURI(o) + '&order=creado.desc&limit=1000', null, function(s, d){
     if(s === 401) return;
     RELOJ = setTimeout(trae, CADA);
     if(s !== 200 || !d){ muestra('sin', 'SIN CONEXI&Oacute;N &mdash; esta pantalla no se actualiza desde las ' + (BIEN ? hora(new Date(BIEN)) : '&hellip;') + ' &mdash; se arregla sola cuando vuelva el internet.'); return; }
     BIEN = Date.now(); muestra('sin', '');
     var i, p, nuevos = [], c = {};
     for(i=0;i<d.length;i++){ p = d[i]; c[p.id] = 1;
+      /* Ya salio a ruta: sigue como listo hasta que lo quiten, pero ya no se regresa. */
+      if(p.estado !== 'nuevo' && p.estado !== 'preparando' && p.estado !== 'preparado'){ p.salio = true; p.estado = 'preparado'; }
       /* Los que hace la misma oficina en Bodega no suenan. */
       if(p.estado === 'nuevo' && p.origen !== 'bodega' && (CONOCE ? !CONOCE[p.id] : Date.now() - new Date(p.creado) < 600000)){ LATE[p.id] = Date.now(); if(CONOCE) nuevos.push(p); } }
     if(CONOCE) for(i in CONOCE) c[i] = 1;
@@ -195,8 +201,8 @@ function trae(){
   });
 }
 function traeViejos(){
-  pide('GET', '/rest/v1/gd_pedidos?' + SEL + '&estado=in.(nuevo,preparando)&es_prueba=eq.false&creado=lt.' + encodeURIComponent(new Date(Date.now() - DIAS * 86400000).toISOString()) + '&order=creado.desc&limit=500', null, function(s, d){
-    if(s !== 200) return; VIEJOS = d || []; $('bViejos').style.display = VIEJOS.length ? '' : 'none'; $('bViejos').innerHTML = VIEJOS.length + ' de hace m&aacute;s de ' + DIAS + ' d&iacute;as'; });
+  pide('GET', '/rest/v1/gd_pedidos?' + SEL + '&estado=in.(nuevo,preparando)&es_prueba=eq.false&creado=lt.' + encodeURIComponent(DESDE) + '&order=creado.desc&limit=500', null, function(s, d){
+    if(s !== 200) return; VIEJOS = d || []; $('bViejos').style.display = VIEJOS.length ? '' : 'none'; $('bViejos').innerHTML = VIEJOS.length + ' viejos'; });
 }
 function hora(d){ return d.toLocaleTimeString('es-MX', {hour:'numeric', minute:'2-digit'}); }
 function hace(iso){ var m = Math.max(0, Math.floor((Date.now() - new Date(iso)) / 60000)); if(m < 1) return 'ahorita'; if(m < 60) return 'hace ' + m + ' min'; if(m < 1440) return 'hace ' + Math.floor(m / 60) + ' h'; m = Math.floor(m / 1440); return 'hace ' + m + (m === 1 ? ' d\u00eda' : ' d\u00edas'); }
@@ -234,25 +240,24 @@ function tarjeta(p){
   h += '</div>';
   if(e === 'nuevo') h += '<button class="bo" data-em="' + p.id + '">Empezar</button>';
   if(e === 'preparando') h += '<button class="bo" data-te="' + p.id + '">Ya est&aacute; listo</button><div class="b2"><button data-rg="' + p.id + '">&#8617; Regresar</button></div>';
-  if(e === 'preparado') h += '<div class="b2">' + (conInv(p) ? '' : '<button data-rg="' + p.id + '">Regresar</button>') + '<button data-qu="' + p.id + '">Quitar</button></div>';
+  if(e === 'preparado') h += '<div class="b2">' + (!seRegresa(p) ? '' : '<button data-rg="' + p.id + '">Regresar</button>') + '<button data-qu="' + p.id + '">Quitar</button></div>';
   return h + '</div>';
 }
-/* Los listos se van solos de la pantalla; no se borra nada, quedan en el boton de arriba. */
-function quitados(){ return lee('gdp_quita').split(','); }
-function seFue(p){ return p.estado === 'preparado' && (quitados().indexOf(p.id) >= 0 || !p.picking_fin || Date.now() - new Date(p.picking_fin) > SEVA * 60000); }
-function quita(id){ var l = quitados(); l.push(id); pon('gdp_quita', l.slice(-300).join(',')); pinta(); }
+/* Un listo se queda hasta que alguien toca Quitar; no se borra, queda en el boton de arriba. */
+function seFue(p){ return p.estado === 'preparado' && !!p.fuera_pantalla && (!p.picking_fin || new Date(p.fuera_pantalla) >= new Date(p.picking_fin)); }
+function quita(id){ cambia(id, '&estado=in.(preparado,en_camino,entregado,pagado)', {fuera_pantalla: new Date().toISOString()}, cierra); }
+function seRegresa(p){ return p.estado === 'preparando' || p.estado === 'preparado' && !p.salio && !conInv(p); }
 /* Regresa un paso: listo -> haciendose (o nuevo, si nadie lo habia empezado en Bodega); haciendose -> nuevo. */
 function regresa(id){
-  var p = busca(id), l = quitados(), i; if(!p) return;
-  i = l.indexOf(id); if(i >= 0){ l.splice(i, 1); pon('gdp_quita', l.join(',')); }
-  if(p.estado === 'preparado') cambia(id, '&estado=eq.preparado&qb_invoice_id=is.null', {estado: p.picking_por ? 'preparando' : 'nuevo', picking_fin: null}, cierra);
+  var p = busca(id); if(!p) return;
+  if(p.estado === 'preparado') cambia(id, '&estado=eq.preparado&qb_invoice_id=is.null', {estado: p.picking_por ? 'preparando' : 'nuevo', picking_fin: null, fuera_pantalla: null}, cierra);
   else cambia(id, '&estado=eq.preparando', {estado: 'nuevo'}, cierra);
 }
 function orden(a, b){ var o = {nuevo:0, preparando:1, preparado:2}; return o[a.estado] - o[b.estado] || (a.creado < b.creado ? 1 : -1); }
 function pinta(){
   var g = {}, i, p, k, l = [], va = lee('gdp_va'), h = '', n = {nuevo:0, preparando:0, preparado:0}, sc = {}, e = document.querySelectorAll('.cc'), viejo, hz, q;
   for(i=0;i<e.length;i++) sc[e[i].getAttribute('data-k')] = e[i].scrollTop;
-  for(i=0;i<PED.length;i++){ p = PED[i]; n[p.estado]++; if(seFue(p)) continue; k = columna(p); (g[k] = g[k] || []).push(p); }
+  for(i=0;i<PED.length;i++){ p = PED[i]; if(seFue(p)) continue; n[p.estado]++; k = columna(p); (g[k] = g[k] || []).push(p); }
   if(g.sin) l.push('sin');
   if(va && (g[va] || nombreFijo(va))) l.push(va);
   for(i=0;i<RUTAS.length;i++) if(RUTAS[i][0] !== va) l.push(RUTAS[i][0]);
@@ -299,7 +304,7 @@ $('cols').onclick = function(ev){
   if((v = e.getAttribute('data-em'))){ delete LATE[v]; e.disabled = true; cambia(v, '&estado=eq.nuevo', {estado: 'preparando'}); }
   else if((v = e.getAttribute('data-te'))) termina(v);
   else if((v = e.getAttribute('data-rg'))){ e.disabled = true; regresa(v); }
-  else if((v = e.getAttribute('data-qu'))) quita(v);
+  else if((v = e.getAttribute('data-qu'))){ e.disabled = true; quita(v); }
   else if((v = e.getAttribute('data-va'))){ if(v !== 'sin'){ pon('gdp_va', lee('gdp_va') === v ? '' : v); pinta(); $('cols').scrollLeft = 0; } }
   else { v = e.getAttribute('data-ve'); if(LATE[v]){ delete LATE[v]; pinta(); } abre(v); }
 };
@@ -313,7 +318,8 @@ function abre(id, faltan){
   if(faltan) h += '<div class="mal">En Bodega ' + (faltan === 1 ? 'falta 1 producto' : 'faltan ' + faltan + ' productos') + ' por escanear.<br><button class="p" data-bo="' + id + '">Abrirlo en Bodega</button><button data-fo="' + id + '">Ya est&aacute; hecho, sin escanear</button></div>';
   h += '<div id="lin" style="min-height:40px;padding-top:10px">Cargando&hellip;</div>';
   if(!conInv(p)){ h += '<label>Ruta<select id="ruta"><option value="">' + (p.ruta ? esc(p.ruta) + ' (como est&aacute;)' : 'Escoge la ruta&hellip;') + '</option>'; for(i=0;i<RUTAS.length;i++) h += '<option value="' + RUTAS[i][2] + '">' + RUTAS[i][1] + '</option>'; h += '<option value="Logan">Logan</option></select></label>'; }
-  h += '<div>' + (faltan ? '' : '<button class="p" data-bo="' + id + '">Abrirlo en Bodega</button>') + (p.estado === 'preparando' || p.estado === 'preparado' && !conInv(p) ? '<button data-re="' + id + '">&#8617; Regresarlo, no est&aacute; hecho</button>' : '') +
+  h += '<div>' + (faltan ? '' : '<button class="p" data-bo="' + id + '">Abrirlo en Bodega</button>') + (p.estado === 'preparado' ? seFue(p) ? '<button data-vu="' + id + '">Ponerlo otra vez en la pantalla</button>' : '<button data-qu="' + id + '">Quitar de la pantalla</button>' : '') +
+       (seRegresa(p) ? '<button data-re="' + id + '">&#8617; Regresarlo, no est&aacute; hecho</button>' : '') +
        (p.estado !== 'preparado' && !faltan && VIEJOS.indexOf(p) >= 0 ? '<button data-t2="' + id + '">Ya se hizo</button>' : '') + '<button data-ci="1">Cerrar</button></div>';
   $('hoja').innerHTML = h; $('velo').style.display = 'block'; $('velo').scrollTop = 0;
   if($('ruta')) $('ruta').onchange = function(){ if(this.value) cambia(id, '', {ruta: this.value}, cierra); };
@@ -329,14 +335,16 @@ $('velo').onclick = function(ev){
   else if((v = e.getAttribute('data-fo'))) cambia(v, '&estado=in.(nuevo,preparando)', {estado: 'preparado', picking_fin: new Date().toISOString()}, cierra);
   else if((v = e.getAttribute('data-t2'))) termina(v);
   else if((v = e.getAttribute('data-re'))) regresa(v);
+  else if((v = e.getAttribute('data-qu'))) quita(v);
+  else if((v = e.getAttribute('data-vu'))) cambia(v, '', {fuera_pantalla: null}, cierra);
   else { while(e && e !== this && !e.getAttribute('data-vi')) e = e.parentNode; if(e && e !== this) abre(e.getAttribute('data-vi')); }
 };
 $('cuentas').onclick = function(ev){
   var e = ev.target, h, i, p, l = []; while(e && e !== this && !e.getAttribute('data-li')) e = e.parentNode; if(!e || e === this) return;
   for(i=0;i<PED.length;i++) if(PED[i].estado === 'preparado') l.push(PED[i]);
   l.sort(function(a, b){ return (a.picking_fin || '') < (b.picking_fin || '') ? 1 : -1; });
-  h = '<h2>Pedidos listos</h2><div>Los de hoy, y los que todav&iacute;a no tienen invoice. T&oacute;calo para verlo o regresarlo.</div>';
-  for(i=0;i<l.length;i++){ p = l[i]; h += '<div class="vi" data-vi="' + p.id + '"><span><b>' + esc(p.tienda) + '</b><br>' + esc(nombreCol(columna(p))) + ' &middot; folio ' + p.folio + '</span><span style="text-align:right">' + (p.picking_fin ? hace(p.picking_fin) : '') + '<br>' + (conInv(p) ? 'Invoice ' + esc(p.qb_invoice_num || '') : '<b style="color:#9a3412">Falta el invoice</b>') + '</span></div>'; }
+  h = '<h2>Pedidos listos</h2><div>Los que siguen en la pantalla y los que se quitaron hoy. T&oacute;calo para verlo o regresarlo.</div>';
+  for(i=0;i<l.length;i++){ p = l[i]; h += '<div class="vi" data-vi="' + p.id + '"><span><b>' + esc(p.tienda) + '</b><br>' + esc(nombreCol(columna(p))) + ' &middot; folio ' + p.folio + '</span><span style="text-align:right">' + (p.picking_fin ? hace(p.picking_fin) : '') + (seFue(p) ? ' &middot; ya quitado' : '') + '<br>' + (conInv(p) ? 'Invoice ' + esc(p.qb_invoice_num || '') : '<b style="color:#9a3412">Falta el invoice</b>') + '</span></div>'; }
   $('hoja').innerHTML = h + (l.length ? '' : '<p>Todav&iacute;a no hay.</p>') + '<button data-ci="1">Cerrar</button>'; $('velo').style.display = 'block'; $('velo').scrollTop = 0;
 };
 $('bViejos').onclick = function(){
