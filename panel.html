@@ -277,7 +277,7 @@ h2{font-size:14px;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;
   </header>
   <div class="tabs">
     <button class="tab on" data-sec="pedidos">Pedidos</button>
-    <button class="tab" data-sec="bodega">Bodega</button>
+    <button class="tab" data-sec="bodega">Bodega</button><button class="tab" type="button" onclick="window.open('pantalla.html', 'gdpantalla')">&#128250; Pantalla</button>
     <button class="tab" data-sec="carros">Carros</button>
     <button class="tab" data-sec="entregas">Entregas</button>
     <button class="tab" data-sec="tiendas">Tiendas</button>
@@ -532,10 +532,17 @@ function entrar(email, pass){
 }
 
 function refresca(ok, falla){
+  /* La pantalla de pedidos usa la misma sesion: si ella la renovo primero, se toma esa. */
+  var otro = '', usado = tok; try { otro = localStorage.getItem('gdp_tok') || ''; } catch(e){}
+  if(otro && otro !== tok){ tok = otro; try { ref = localStorage.getItem('gdp_ref') || ref; } catch(e){} ok(); return; }
   if(!ref){ falla(); return; }
   req('POST', SB + '/auth/v1/token?grant_type=refresh_token', {refresh_token:ref}, false,
     function(d){ tok = d.access_token; ref = d.refresh_token; guarda(); ok(); },
-    function(){ falla(); });
+    function(){
+      try { otro = localStorage.getItem('gdp_tok') || ''; } catch(e){}
+      if(otro && otro !== usado){ tok = otro; try { ref = localStorage.getItem('gdp_ref') || ref; } catch(e){} ok(); return; }
+      falla();
+    });
 }
 
 function salir(){
@@ -4031,6 +4038,10 @@ $('salir').onclick = salir;
 chips();
 try { tok = localStorage.getItem('gdp_tok') || ''; ref = localStorage.getItem('gdp_ref') || ''; } catch(e){}
 if(tok){ arranca(); }
+/* Desde la pantalla de pedidos: abre ese pedido en Bodega. */
+(function(){ var m = /[?&]bodega=([0-9a-f-]{36})/i.exec(location.search); if(!m) return;
+  try { history.replaceState(null, '', location.pathname); } catch(e){}
+  if(tok) irBodega(m[1]); })();
 </script>
 </body>
 </html>
