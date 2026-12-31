@@ -279,6 +279,7 @@ h2{font-size:14px;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;
     <button class="tab on" data-sec="pedidos">Pedidos</button>
     <button class="tab" data-sec="bodega">Bodega</button>
     <button class="tab" data-sec="carros">Carros</button>
+    <button class="tab" data-sec="entregas">Entregas</button>
     <button class="tab" data-sec="tiendas">Tiendas</button>
     <button class="tab" data-sec="whatsapp">Clientes por WhatsApp</button>
     <button class="tab" data-sec="productos">Productos</button>
@@ -305,6 +306,10 @@ h2{font-size:14px;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;
 
     <div class="panel-sec" id="sec-carros">
       <div id="carros"><div class="cargando">Cargando&hellip;</div></div>
+    </div>
+
+    <div class="panel-sec" id="sec-entregas">
+      <div id="entregas"><div class="cargando">Cargando&hellip;</div></div>
     </div>
 
     <div class="panel-sec" id="sec-reportes">
@@ -3652,6 +3657,187 @@ document.addEventListener('click', function(e){
     cReq('PATCH', '/rest/v1/gd_perfiles?id=eq.' + v, {carro: true, ruta: $('cRuta').value.replace(/^\s+|\s+$/g, '')}, function(){ CSEL = v; CMODO = 'inicial'; cargaCarros(); }, function(st, d){ cPinta(cError(st, d), false); }); }
 });
 
+/* ==== ENTREGAS (Manuel, 30/dic/2026) ====
+   El que reparte marca los cambios en la tienda; aqui la oficina aprueba, se
+   corrige QuickBooks, y se cuenta lo que regresa. Nada se borra: cada cambio
+   guarda quien, cuando, por que y la foto. */
+var ED = null, EVER = 'revisar', EGENTE = [], EFAC = null, ESEL = {}, EFIL = '', EREC = {}, EABRE = '', EMSG = '', EBIEN = true, EQUIEN = '', ECOB = '';
+var EMOT = {no_quiso:'No lo quiso', danado:'Da&ntilde;ado', no_llego:'No lleg&oacute;', caducado:'Caducado', roto:'Roto', otro:'Otro'};
+var EPAG = {efectivo:'Efectivo', cheque:'Cheque', money_order:'Money order'}, ETIP = {dulces:'Dulces', snacks:'Snacks', bebidas:'Bebidas', otros:'Otro'};
+function eRpc(fn, a, ok, mal){ cReq('POST', '/rest/v1/rpc/' + fn, a, ok, mal || function(st, d){ eDice(cError(st, d), false); }); }
+function eDice(m, bien){ EMSG = m; EBIEN = bien; ePinta(); window.scrollTo(0, 0); }
+function eCuando(x){ var d = new Date(x); return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}); }
+function eFoto(r, t){ return r ? ' <button class="mini" data-ef="' + cEsc(r) + '">' + (t || 'Ver foto') + '</button>' : ''; }
+function cargaEntregas(){
+  cReq('GET', '/rest/v1/gd_perfiles?select=*&activo=eq.true&order=nombre', null, function(d){ EGENTE = d || []; eTrae(); },
+    function(st, d){ $('entregas').innerHTML = '<div class="msg mal" style="display:block">' + cError(st, d) + '</div>'; });
+}
+function eTrae(){ eRpc('gd_entrega_panel', {}, function(d){ ED = d; ePinta(); }, function(st, d){ $('entregas').innerHTML = '<div class="msg mal" style="display:block">' + cError(st, d) + '</div>'; }); }
+function eFalta(c){ return c.recibido_el && c.bueno + c.malo < c.cantidad && !c.aclarado; }
+function ePend(l, f){ var n = 0, i; for(i=0;i<l.length;i++) if(f(l[i])) n++; return n; }
+function ePinta(){
+  if(!ED) return;
+  var h = '', m, n = {revisar: ED.revisar.length, regreso: ePend(ED.regreso, function(c){ return !c.recibido_el || eFalta(c) || (c.malo && !c.baja_el); }), dinero: ED.pagos.length, deben: ED.deben.length, asignar: ED.por_entregar.length},
+      N = {revisar:'Por revisar', regreso:'Regreso a bodega', dinero:'Dinero', deben:'Pendientes de pago', asignar:'Asignar', ajustes:'Ajustes'};
+  if(EMSG){ h += '<div class="msg ' + (EBIEN ? 'bien' : 'mal') + '" style="display:block">' + EMSG + '</div>'; EMSG = ''; }
+  h += '<div class="chips">'; for(m in N) h += '<button class="chip' + (m === EVER ? ' on' : '') + '" data-ev="' + m + '">' + N[m] + (n[m] ? ' (' + n[m] + ')' : '') + '</button>';
+  h += '</div>';
+  h += EVER === 'revisar' ? eRevisar() : EVER === 'regreso' ? eRegreso() : EVER === 'dinero' ? eDinero() : EVER === 'deben' ? eDeben() : EVER === 'asignar' ? eAsignar() : eAjustes();
+  $('entregas').innerHTML = h;
+}
+function eLn(a, b, rojo){ return '<div class="ln"><div class="a">' + a + '</div><div class="b"' + (rojo ? ' style="color:#b91c1c"' : '') + '><b>' + b + '</b></div></div>'; }
+function eRevisar(){
+  var h = '', i, j, e, c;
+  for(i=0;i<ED.revisar.length;i++){ e = ED.revisar[i];
+    h += '<div class="card"><h3>' + cEsc(e.cliente) + ' &middot; ' + cEsc(e.numero) + '</h3><p class="ayuda">' + cEsc(e.quien) + ', ' + eCuando(e.hecho) + ' &middot; recibi&oacute; ' + cEsc(e.recibio) + '</p>' + eLn('Factura original', money(e.original));
+    for(j=0;j<e.cambios.length;j++){ c = e.cambios[j]; h += eLn(cEsc(c.producto) + '<div class="meta">' + EMOT[c.motivo] + eFoto(c.foto) + '</div>', '&minus;' + c.cantidad, true); }
+    if(Number(e.devuelto)) h += eLn('Baja la factura', '&minus;' + money(e.devuelto), true);
+    for(j=0;j<e.creditos.length;j++){ c = e.creditos[j]; h += eLn('Cr&eacute;dito: ' + ETIP[c.tipo] + (c.detalle ? ', ' + cEsc(c.detalle) : '') + '<div class="meta">' + EMOT[c.motivo] + eFoto(c.foto) + '</div>', '&minus;' + money(c.cantidad), true); }
+    h += eLn(e.forma === 'pendiente' ? '<b>Queda debiendo</b>' : '<b>Pag&oacute;</b>', money(e.a_pagar));
+    for(j=0;j<e.pagos.length;j++){ c = e.pagos[j]; h += eLn('<span class="meta">' + EPAG[c.forma] + (c.referencia ? ' #' + cEsc(c.referencia) : '') + eFoto(c.foto) + '</span>', '<span class="meta">' + money(c.cantidad) + '</span>'); }
+    if(e.nota) h += '<div class="nota">' + cEsc(e.nota) + '</div>';
+    h += '<button class="mini" data-efi="' + i + '" style="margin:8px 0">Ver firma</button>';
+    if(e.estado === 'por_aprobar') h += '<button data-eok="' + e.id + '">Aprobar y corregir la factura</button>' +
+      (EABRE === e.id ? '<input id="eMot" placeholder="&iquest;Qu&eacute; est&aacute; mal?" autocomplete="off" style="margin-top:8px"><button class="mini" data-erg="' + e.id + '">Regres&aacute;rsela a ' + cEsc(e.quien) + '</button>' : '<button class="mini" data-eab="' + e.id + '" style="margin-top:8px">Est&aacute; mal, regres&aacute;rsela</button>');
+    else h += '<div class="msg mal" style="display:block;margin-top:8px">' + (e.qb_estado === 'aplicando' ? 'Se est&aacute; corrigiendo en QuickBooks. Si en 3 minutos sigue as&iacute;, intenta otra vez.' : 'Aprobada, pero QuickBooks todav&iacute;a no queda. ' + cEsc(e.qb_error || '')) + '</div><button data-eqb="' + e.id + '">Intentar otra vez</button><button class="mini" data-eam="' + e.id + '" style="margin-top:8px">Ya la correg&iacute; a mano en QuickBooks</button>';
+    h += '</div>'; }
+  return h || '<div class="card"><p class="ayuda" style="margin:0">No hay nada por revisar. Las entregas sin cambios no necesitan aprobaci&oacute;n.</p></div>';
+}
+function eIn(c, k2, t){ return '<label style="display:inline-block;width:49%;font-size:13px">' + t + '<input inputmode="numeric" data-er="' + c.id + '|' + k2 + '" value="' + ((EREC[c.id] || {})[k2] || '') + '" style="margin:3px 0 0"></label>'; }
+function eRegreso(){
+  var h = '', a = '', f = '', b = '', y = '', i, c, q = '';
+  for(i=0;i<ED.regreso.length;i++){ c = ED.regreso[i];
+    var t = '<b>' + cEsc(c.producto) + '</b><div class="meta">' + cEsc(c.cliente) + ' &middot; ' + cEsc(c.numero) + ' &middot; ' + EMOT[c.motivo] + eFoto(c.foto) + '</div>';
+    if(!c.recibido_el){ if(c.quien !== q){ q = c.quien; a += '<div class="ruta">' + cEsc(q) + '</div>'; }
+      a += '<div class="ln"><div class="a">' + t + (c.motivo === 'no_llego' ? '<div class="meta">Dice que no iba en el cami&oacute;n: b&uacute;scalo en la bodega.</div>' : '') + '<div style="margin-top:6px">' + eIn(c, 'bueno', c.motivo === 'no_llego' ? 'Encontradas' : 'Buenas') + ' ' + eIn(c, 'malo', 'Da&ntilde;adas') + '</div></div><div class="b"><b>' + c.cantidad + '</b></div></div>'; continue; }
+    if(eFalta(c)) f += '<div class="ln"><div class="a">' + t + '<div class="meta">' + cEsc(c.quien) + ' marc&oacute; ' + c.cantidad + ', se recibieron ' + (c.bueno + c.malo) + '</div>' + (EABRE === c.id ? '<input id="eMot" placeholder="&iquest;Qu&eacute; pas&oacute;?" autocomplete="off" style="margin-top:6px"><button class="mini" data-eac="' + c.id + '">Guardar</button>' : '<button class="mini" data-eab="' + c.id + '">Aclarar</button>') + '</div><div class="b" style="color:#b91c1c"><b>Faltan ' + (c.cantidad - c.bueno - c.malo) + '</b></div></div>';
+    if(c.malo && !c.baja_el) b += '<div class="ln"><div class="a">' + t + '<button class="mini" data-eba="' + c.id + '">Ya le di de baja</button></div><div class="b"><b>' + c.malo + '</b></div></div>';
+    y += '<div class="ln"><div class="a">' + t + '<div class="meta">' + cEsc(c.recibio) + ', ' + eCuando(c.recibido_el) + (c.aclarado ? ' &middot; ' + cEsc(c.aclarado) : '') + '</div></div><div class="b">' + c.bueno + ' buenas<br>' + c.malo + ' malas</div></div>'; }
+  h = '<h2>Lo que debe regresar</h2><div class="card">' + (a ? '<p class="ayuda">Cuenta lo que trae y escr&iacute;belo. Si no trae algo, pon 0.</p>' + a + '<button data-ere="1" style="margin-top:10px">Guardar lo recibido</button><button class="mini" data-eim="1" style="margin-top:8px">Imprimir la hoja</button>' : '<p class="ayuda" style="margin:0">No falta recibir nada.</p>') + '</div>';
+  if(f) h += '<h2>No cuadr&oacute;</h2><div class="card">' + f + '</div>';
+  if(b) h += '<h2>Dar de baja en QuickBooks</h2><div class="card"><p class="ayuda">Al bajar la factura, QuickBooks regres&oacute; estas piezas al inventario como si estuvieran buenas. S&aacute;calas con un ajuste de inventario y luego toca el bot&oacute;n.</p>' + b + '</div>';
+  if(y) h += '<h2>Ya recibido</h2><div class="card">' + y + '</div>';
+  return h;
+}
+function eDinero(){
+  var h = '', i, p, d, x;
+  h = '<h2>Pagos por registrar en QuickBooks</h2><div class="card">';
+  for(i=0;i<ED.pagos.length;i++){ p = ED.pagos[i]; h += '<div class="ln"><div class="a"><b>' + cEsc(p.cliente) + '</b> &middot; ' + cEsc(p.numero) + '<div class="meta">' + EPAG[p.forma] + (p.referencia ? ' #' + cEsc(p.referencia) : '') + ' &middot; ' + cEsc(p.quien) + ', ' + eCuando(p.creado) + (p.deposito ? ' &middot; depositado' : '') + eFoto(p.foto) + '</div><button class="mini" data-epg="' + p.id + '">Ya lo registr&eacute;</button></div><div class="b"><b>' + money(p.cantidad) + '</b></div></div>'; }
+  h += (ED.pagos.length ? '' : '<p class="ayuda" style="margin:0">Todo est&aacute; registrado.</p>') + '</div><h2>Dep&oacute;sitos (30 d&iacute;as)</h2><div class="card">';
+  for(i=0;i<ED.depositos.length;i++){ d = ED.depositos[i]; x = Math.round((d.cantidad - d.esperado) * 100) / 100; h += '<div class="ln"><div class="a"><b>' + cEsc(d.quien) + '</b>, ' + eCuando(d.creado) + '<div class="meta">' + cEsc(d.facturas) + eFoto(d.foto, 'Ver recibo') + '</div>' + (x ? '<span style="color:#b91c1c;font-weight:700">' + (x < 0 ? 'Faltan ' : 'Sobran ') + money(Math.abs(x)) + '</span>' : '<span class="meta">Cuadra</span>') + '</div><div class="b"><b>' + money(d.cantidad) + '</b></div></div>'; }
+  h += (ED.depositos.length ? '' : '<p class="ayuda" style="margin:0">Todav&iacute;a no hay.</p>') + '</div><h2>Cr&eacute;ditos de este mes</h2><div class="card">'; x = 0;
+  for(i=0;i<ED.creditos_mes.length;i++){ d = ED.creditos_mes[i]; x += Number(d.total); h += eLn(cEsc(d.cliente) + '<div class="meta">' + d.veces + (d.veces === 1 ? ' vez' : ' veces') + '</div>', money(d.total)); }
+  return h + (x ? eLn('<b>Total</b>', money(x)) : '<p class="ayuda" style="margin:0">Ninguno.</p>') + '</div>';
+}
+function eDeben(){
+  var h = '', i, d, t = 0;
+  for(i=0;i<ED.deben.length;i++){ d = ED.deben[i]; t += Number(d.debe);
+    h += '<div class="ln"><div class="a"><b>' + cEsc(d.cliente) + '</b> &middot; ' + cEsc(d.numero) + '<div class="meta"' + (d.dias >= 30 ? ' style="color:#b91c1c;font-weight:700"' : '') + '>' + d.dias + (d.dias === 1 ? ' d&iacute;a' : ' d&iacute;as') + ' &middot; entreg&oacute; ' + cEsc(d.quien) + '</div>' +
+      (ECOB === d.id ? '<select id="eCf" style="width:100%;padding:10px;font-size:16px;margin:6px 0"><option value="efectivo">Efectivo</option><option value="cheque">Cheque</option><option value="money_order">Money order</option></select><input id="eCr" placeholder="N&uacute;mero (cheque o money order)" autocomplete="off"><button class="mini" data-ecg="' + i + '">S&iacute;, pag&oacute; ' + money(d.debe) + '</button>' : '<button class="mini" data-eco="' + d.id + '">La pagaron en la oficina</button>') + '</div><div class="b"><b>' + money(d.debe) + '</b></div></div>'; }
+  return '<h2>Entregadas y sin pagar</h2><div class="card">' + (h ? h + eLn('<b>Total</b>', money(t)) : '<p class="ayuda" style="margin:0">Nadie debe de lo que se entreg&oacute; con la aplicaci&oacute;n.</p>') + '</div>';
+}
+function eReparten(){ var r = [], i; for(i=0;i<EGENTE.length;i++) if(EGENTE[i].entrega) r.push(EGENTE[i]); return r; }
+function eAsignar(){
+  var h = '', i, f, r = eReparten(), n = 0, t = 0, q = '';
+  if(!r.length) return '<div class="card"><p class="ayuda" style="margin:0">Primero escoge en <b>Ajustes</b> qui&eacute;n reparte.</p></div>';
+  if(r.length === 1) EQUIEN = r[0].id;
+  h = '<h2>Pasarle facturas</h2><div class="card"><div class="chips" style="padding:0 0 8px">'; for(i=0;i<r.length;i++) h += '<button class="chip' + (EQUIEN === r[i].id ? ' on' : '') + '" data-eq="' + r[i].id + '">' + cEsc(r[i].nombre) + '</button>';
+  h += '</div>';
+  if(!EFAC) h += '<p class="ayuda">Trae de QuickBooks las facturas sin pagar de los &uacute;ltimos 7 d&iacute;as.</p><button data-ebu="1">Traer facturas</button>';
+  else {
+    h += '<input data-efil="1" placeholder="Buscar tienda o n&uacute;mero" autocomplete="off" value="' + cEsc(EFIL) + '"><div id="eFacs">' + eFacs() + '</div>';
+    for(i=0;i<EFAC.length;i++) if(ESEL[EFAC[i].id]){ n++; t += EFAC[i].total; }
+    h += '<button data-eas="1" id="eAsB">' + eAsT(n, t) + '</button>';
+  }
+  h += '</div><h2>Ya las trae</h2><div class="card">';
+  for(i=0;i<ED.por_entregar.length;i++){ f = ED.por_entregar[i]; if(f.quien !== q){ q = f.quien; h += '<div class="ruta">' + cEsc(q) + '</div>'; }
+    h += '<div class="ln"><div class="a">' + cEsc(f.cliente) + ' &middot; ' + cEsc(f.numero) + '<div class="meta">' + (f.puede_deber ? 'Puede quedar pendiente' : 'Paga al recibir') + '</div><button class="mini" data-equ="' + f.id + '">Quit&aacute;rsela</button></div><div class="b"><b>' + money(f.total) + '</b></div></div>'; }
+  return h + (ED.por_entregar.length ? '' : '<p class="ayuda" style="margin:0">Ninguna.</p>') + '</div>';
+}
+function eAsT(n, t){ return n ? 'Pasarle ' + n + (n === 1 ? ' factura' : ' facturas') + ' (' + money(t) + ')' : 'Marca las facturas'; }
+function eFacs(){
+  var h = '', i, f, q = EFIL.toLowerCase(), n = 0;
+  for(i=0;i<EFAC.length;i++){ f = EFAC[i]; if(q && (f.cliente + ' ' + f.numero).toLowerCase().indexOf(q) < 0) continue; n++;
+    h += '<label class="ln" style="cursor:pointer"><span class="a" style="width:34px">' + (f.problema ? '' : '<input type="checkbox" data-es="' + f.id + '"' + (ESEL[f.id] ? ' checked' : '') + ' style="width:20px;height:20px;margin:0">') + '</span><span class="a">' + cEsc(f.cliente) + '<span class="meta" style="display:block">' + cEsc(f.numero) + ' &middot; ' + cEsc(f.fecha) + (f.problema ? ' &middot; <span style="color:#b91c1c">' + cEsc(f.problema) + '</span>' : '') + '</span></span><span class="b"><b>' + money(f.total) + '</b></span></label>'; }
+  return n ? h : '<p class="ayuda">No hay facturas as&iacute;.</p>';
+}
+function eAjustes(){
+  var h = '<h2>&iquest;Qui&eacute;n reparte?</h2><div class="card"><p class="ayuda">Su aplicaci&oacute;n abre en sus entregas. Si tambi&eacute;n levanta pedidos, ah&iacute; tiene el bot&oacute;n Pedidos.</p>', i, p, n = 0;
+  for(i=0;i<EGENTE.length;i++){ p = EGENTE[i]; if(p.carro || (p.rol !== 'vendedor' && !p.entrega)) continue; n++; h += '<div class="ln"><div class="a">' + cEsc(p.nombre) + '</div><div class="b"><button class="mini' + (p.entrega ? ' p' : '') + '" data-epo="' + p.id + '|' + (p.entrega ? '0' : '1') + '">' + (p.entrega ? 'Reparte' : 'Ponerlo') + '</button></div></div>'; }
+  h += (n ? '' : '<p>No hay vendedores.</p>') + '</div><h2>Tiendas que pueden quedar pendientes</h2><div class="card"><p class="ayuda">Solo en estas sale el bot&oacute;n "Queda pendiente". Las dem&aacute;s pagan al recibir.</p><input data-eti="1" id="eTq" placeholder="Buscar tienda para autorizarla" autocomplete="off"><div id="eTr"></div><div id="eTa"><p class="ayuda">Cargando&hellip;</p></div></div>';
+  setTimeout(eAutor, 0); return h;
+}
+function eTi(l){ var h = '', i; for(i=0;i<l.length;i++) h += '<div class="ln"><div class="a">' + cEsc(l[i].nombre) + '<div class="meta">' + cEsc(l[i].ciudad || l[i].ruta || '') + '</div></div><div class="b"><button class="mini" data-epd="' + l[i].id + '|' + (l[i].puede_deber ? '0' : '1') + '">' + (l[i].puede_deber ? 'Quitar' : 'Autorizar') + '</button></div></div>'; return h; }
+function eAutor(){ cReq('GET', '/rest/v1/gd_tiendas?select=id,nombre,ciudad,ruta,puede_deber&puede_deber=eq.true&order=nombre', null, function(d){ if($('eTa')) $('eTa').innerHTML = '<div class="ruta">Autorizadas: ' + (d || []).length + '</div>' + eTi(d || []); }, function(st, d){ if($('eTa')) $('eTa').innerHTML = cError(st, d); }); }
+var ETT = null;
+function eBuscaT(){
+  var q = $('eTq').value.replace(/[%,()*\\]/g, ' ').replace(/^\s+|\s+$/g, ''); if(q.length < 2){ $('eTr').innerHTML = ''; return; }
+  cReq('GET', '/rest/v1/gd_tiendas?select=id,nombre,ciudad,ruta,puede_deber&activo=eq.true&nombre=ilike.*' + encodeURIComponent(q) + '*&order=nombre&limit=10', null, function(d){ if($('eTr')) $('eTr').innerHTML = eTi(d || []) || '<p class="ayuda">No la encontr&eacute;.</p>'; }, function(st, d){ if($('eTr')) $('eTr').innerHTML = cError(st, d); });
+}
+/* Las fotos son privadas: se piden con la sesion, no tienen liga publica. */
+function eVerFoto(el, r){
+  el.disabled = true; var x = new XMLHttpRequest(); x.open('GET', SB + '/storage/v1/object/authenticated/gd-entregas/' + r, true); x.responseType = 'blob';
+  x.setRequestHeader('apikey', KEY); x.setRequestHeader('Authorization', 'Bearer ' + tok);
+  x.onload = function(){ el.disabled = false; if(x.status !== 200){ el.innerHTML = 'No se pudo abrir, intenta otra vez'; return; } eImg(el, URL.createObjectURL(x.response)); };
+  x.onerror = function(){ el.disabled = false; el.innerHTML = 'Sin conexi&oacute;n'; }; x.send(null);
+}
+function eImg(el, src){ var i = document.createElement('img'); i.src = src; i.style.cssText = 'display:block;max-width:100%;border-radius:8px;margin:8px 0;border:1px solid #d5d9df;background:#fff'; el.parentNode.replaceChild(i, el); }
+function eQB(id, mano){
+  cReq('POST', '/functions/v1/gd-quickbooks', {accion: 'entrega_aplica', entrega: id, a_mano: !!mano}, function(d){
+    EMSG = d && d.ok ? '&#10003; ' + (mano ? 'Marcada como corregida a mano.' : d.repetido ? 'Ya estaba corregida.' : 'QuickBooks qued&oacute;: factura ' + money(d.total) + (d.credito ? ', cr&eacute;dito ' + cEsc(d.credito) : '') + ', debe ' + money(d.saldo) + '.') : cEsc((d && d.error) || 'QuickBooks no contest\u00f3.');
+    EBIEN = !!(d && d.ok); eTrae(); window.scrollTo(0, 0);
+  }, function(st, d){ EMSG = cError(st, d); EBIEN = false; eTrae(); window.scrollTo(0, 0); });
+}
+function eDos(el, t){ if(el.getAttribute('data-si') === '1'){ el.disabled = true; return true; } el.setAttribute('data-si', '1'); el.innerHTML = t || 'Toca otra vez para confirmar'; return false; }
+function eHoja(){
+  var h = '<meta charset="utf-8"><title>Regreso a bodega</title><style>body{font-family:Arial;font-size:14px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;padding:6px;text-align:left}</style><h2>Regreso a bodega &middot; ' + new Date().toLocaleDateString() + '</h2><table><tr><th>Reparte</th><th>Tienda</th><th>Factura</th><th>Producto</th><th>Motivo</th><th>Marc&oacute;</th><th>Buenas</th><th>Da&ntilde;adas</th></tr>', i, c;
+  for(i=0;i<ED.regreso.length;i++){ c = ED.regreso[i]; if(!c.recibido_el) h += '<tr><td>' + cEsc(c.quien) + '</td><td>' + cEsc(c.cliente) + '</td><td>' + cEsc(c.numero) + '</td><td>' + cEsc(c.producto) + '</td><td>' + EMOT[c.motivo] + '</td><td>' + c.cantidad + '</td><td></td><td></td></tr>'; }
+  var w = window.open('', '_blank'); if(!w){ eDice('El navegador bloque&oacute; la ventana. Perm&iacute;tela e intenta otra vez.', false); return; }
+  w.document.write(h + '</table><p style="margin-top:40px">Recibi&oacute;: ____________________ &nbsp; Entreg&oacute;: ____________________</p>'); w.document.close(); w.focus(); w.print();
+}
+document.addEventListener('input', function(e){
+  var el = e.target, v; if(!el.getAttribute) return;
+  if((v = el.getAttribute('data-er'))){ v = v.split('|'); EREC[v[0]] = EREC[v[0]] || {}; EREC[v[0]][v[1]] = el.value.replace(/\s/g, ''); }
+  else if(el.getAttribute('data-efil')){ EFIL = el.value; $('eFacs').innerHTML = eFacs(); }
+  else if(el.getAttribute('data-eti')){ clearTimeout(ETT); ETT = setTimeout(eBuscaT, 300); }
+});
+document.addEventListener('click', function(e){
+  var el = e.target, v, i, n, t, l; if(!el.getAttribute) return;
+  function sigue(m){ return function(){ EMSG = '&#10003; ' + m; EBIEN = true; EABRE = ''; ECOB = ''; eTrae(); window.scrollTo(0, 0); }; }
+  if((v = el.getAttribute('data-ev'))){ EVER = v; EABRE = ''; ECOB = ''; if(v === 'ajustes') cargaEntregas(); else eTrae(); }
+  else if((v = el.getAttribute('data-ef'))) eVerFoto(el, v);
+  else if((v = el.getAttribute('data-efi')) !== null){ v = ED.revisar[v].firma; if(/^data:image\/(png|jpeg);base64,/.test(v)) eImg(el, v); else el.innerHTML = 'No se pudo abrir la firma'; }
+  else if((v = el.getAttribute('data-eab'))){ EABRE = v; ePinta(); if($('eMot')) $('eMot').focus(); }
+  else if((v = el.getAttribute('data-eok'))){ if(!eDos(el, 'Toca otra vez: se cambia en QuickBooks')) return; el.innerHTML = 'Corrigiendo en QuickBooks&hellip;'; eRpc('gd_entrega_aprueba', {p_id: v}, function(){ eQB(v); }); }
+  else if((v = el.getAttribute('data-eqb'))){ el.disabled = true; el.innerHTML = 'Corrigiendo&hellip;'; eQB(v); }
+  else if((v = el.getAttribute('data-eam'))){ if(eDos(el)) eQB(v, true); }
+  else if((v = el.getAttribute('data-erg'))) eRpc('gd_entrega_regresa', {p_id: v, p_motivo: $('eMot').value}, sigue('Se la regresaste.'));
+  else if((v = el.getAttribute('data-eac'))) eRpc('gd_entrega_aclara', {p_id: v, p_texto: $('eMot').value}, sigue('Guardado.'));
+  else if((v = el.getAttribute('data-eba'))){ if(eDos(el)) eRpc('gd_entrega_marca', {p_que: 'baja', p_ids: [v]}, sigue('Marcado.')); }
+  else if((v = el.getAttribute('data-epg'))){ if(eDos(el)) eRpc('gd_entrega_marca', {p_que: 'pago', p_ids: [v]}, sigue('Pago marcado como registrado.')); }
+  else if(el.getAttribute('data-ere')){
+    l = [];
+    for(i=0;i<ED.regreso.length;i++){ v = ED.regreso[i]; n = EREC[v.id]; if(v.recibido_el || !n || ((n.bueno || '') === '' && (n.malo || '') === '')) continue;
+      if(!/^\d*$/.test(n.bueno || '') || !/^\d*$/.test(n.malo || '')){ eDice('Las cantidades tienen que ser n&uacute;meros enteros.', false); return; }
+      l.push({id: v.id, bueno: Number(n.bueno || 0), malo: Number(n.malo || 0)}); }
+    if(!l.length){ eDice('Escribe lo que lleg&oacute;. Si no lleg&oacute;, pon 0.', false); return; }
+    if(!eDos(el, 'Toca otra vez para guardar ' + l.length + (l.length === 1 ? ' producto' : ' productos'))) return;
+    eRpc('gd_entrega_recibe', {p_lineas: l}, function(){ EREC = {}; sigue('Recibido.')(); }); }
+  else if(el.getAttribute('data-eim')) eHoja();
+  else if((v = el.getAttribute('data-eco'))){ ECOB = v; ePinta(); }
+  else if((v = el.getAttribute('data-ecg')) !== null){ v = ED.deben[v]; t = $('eCf').value; n = $('eCr').value.replace(/^\s+|\s+$/g, ''); if(t !== 'efectivo' && !n){ $('eCr').focus(); $('eCr').style.borderColor = '#b91c1c'; return; }
+    el.disabled = true; eRpc('gd_entrega_cobra', {p_cobro: cId(), p_entrega: v.id, p_pagos: [{id: cId(), forma: t, cantidad: v.debe, referencia: t === 'efectivo' ? '' : n}]}, sigue('Cobro guardado. Falta registrarlo en QuickBooks.')); }
+  else if((v = el.getAttribute('data-eq'))){ EQUIEN = v; ePinta(); }
+  else if(el.getAttribute('data-ebu')){ el.disabled = true; el.innerHTML = 'Trayendo&hellip;';
+    cReq('POST', '/functions/v1/gd-quickbooks', {accion: 'entrega_lista', dias: 7}, function(d){ if(!d || !d.ok){ eDice(cEsc((d && d.error) || 'QuickBooks no contest\u00f3.'), false); return; } EFAC = d.facturas; ESEL = {}; EFIL = ''; ePinta(); }, function(st, d){ eDice(cError(st, d), false); }); }
+  else if((v = el.getAttribute('data-es'))){ if(el.checked) ESEL[v] = 1; else delete ESEL[v]; n = 0; t = 0; for(i=0;i<EFAC.length;i++) if(ESEL[EFAC[i].id]){ n++; t += EFAC[i].total; } $('eAsB').innerHTML = eAsT(n, t); }
+  else if(el.getAttribute('data-eas')){ l = []; for(v in ESEL) l.push(v); if(!EQUIEN || !l.length){ eDice(EQUIEN ? 'Marca las facturas.' : 'Escoge qui&eacute;n las lleva.', false); return; } el.disabled = true; el.innerHTML = 'Pas&aacute;ndolas&hellip;';
+    cReq('POST', '/functions/v1/gd-quickbooks', {accion: 'entrega_asigna', delivery: EQUIEN, facturas: l}, function(d){ EFAC = null; EBIEN = !!(d && d.ok && !d.problemas.length); EMSG = (d && d.hechas && d.hechas.length ? '&#10003; Pasadas: ' + cEsc(d.hechas.join(', ')) + '. ' : '') + cEsc(d && d.problemas && d.problemas.length ? 'No se pudo: ' + d.problemas.join(' ') : (d && d.ok ? '' : (d && d.error) || '')); eTrae(); window.scrollTo(0, 0); }, function(st, d){ eDice(cError(st, d), false); }); }
+  else if((v = el.getAttribute('data-equ'))){ if(eDos(el)) eRpc('gd_entrega_quita', {p_factura: v}, function(){ EFAC = null; sigue('Se la quitaste.')(); }); }
+  else if((v = el.getAttribute('data-epo'))){ v = v.split('|'); cReq('PATCH', '/rest/v1/gd_perfiles?id=eq.' + v[0], {entrega: v[1] === '1'}, cargaEntregas, function(st, d){ eDice(cError(st, d), false); }); }
+  else if((v = el.getAttribute('data-epd'))){ v = v.split('|'); cReq('PATCH', '/rest/v1/gd_tiendas?id=eq.' + v[0], {puede_deber: v[1] === '1'}, function(){ if($('eTq').value) eBuscaT(); eAutor(); }, function(st, d){ eDice(cError(st, d), false); }); }
+});
+
 /* ---- eventos ---- */
 document.addEventListener('click', function(e){
   var el = e.target;
@@ -3677,6 +3863,7 @@ document.addEventListener('click', function(e){
         if(sec === 'equipo')    cargaEquipo();
         if(sec === 'bodega')    cargaBodega();
         if(sec === 'carros')    cargaCarros();
+        if(sec === 'entregas')  cargaEntregas();
         if(sec === 'reportes')  cargaReportes();
         if(sec === 'tiendas')   cargaTiendas();
         if(sec === 'whatsapp')  cargaWa();

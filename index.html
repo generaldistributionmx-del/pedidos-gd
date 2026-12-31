@@ -385,6 +385,20 @@ function alCarro(){
   if(!c || !soyDelEquipo() || !esModoVendedor()) return false;
   window.location.replace('carro.html'); return true;
 }
+/* El que reparte (Ariel) abre en sus entregas. Con el boton Pedidos de ahi
+   regresa a esta pantalla para levantar pedidos (Manuel, 30/dic/2026). */
+function alEntrega(){
+  var c = '', p = ''; try { c = localStorage.getItem('gdp_entrega') || ''; p = sessionStorage.getItem('gde_pedidos') || ''; } catch(e){}
+  if(!c || p || !soyDelEquipo() || !esModoVendedor()) return false;
+  window.location.replace('entrega.html'); return true;
+}
+function ligaEntregas(){
+  var b = document.getElementById('bent'), a;
+  if(!b || document.getElementById('bmisent') || !esModoVendedor()) return;
+  a = document.createElement('button'); a.id = 'bmisent'; a.className = 'bent dentro'; a.innerHTML = 'Mis entregas'; a.style.marginRight = '6px';
+  a.onclick = function(){ try { sessionStorage.removeItem('gde_pedidos'); } catch(e){} window.location.href = 'entrega.html'; };
+  b.parentNode.insertBefore(a, b);
+}
 function traePerfil(listo){
   var t = tokenDelEquipo(), id = idDelToken(t);
   if(!t || !id){ listo(false); return; }
@@ -399,6 +413,7 @@ function traePerfil(listo){
     if(x.status >= 200 && x.status < 300 && d && d.length && d[0].activo){
       try { localStorage.setItem('gdp_rol', d[0].rol || ''); localStorage.setItem('gdp_nom', d[0].nombre || ''); } catch(e){}
       if(d[0].carro){ try { localStorage.setItem('gdp_carro', '1'); } catch(e){} if(alCarro()) return; }
+      if(d[0].entrega){ try { localStorage.setItem('gdp_entrega', '1'); } catch(e){} if(alEntrega()) return; ligaEntregas(); }
       listo(true);
     } else if(x.status === 401){
       listo(null);   /* sesion vencida: se queda como estaba, no se saca a nadie a media venta */
@@ -759,7 +774,8 @@ function haceEntrar(){
 
 function salirDeAqui(){
   borraSesion();
-  try { localStorage.removeItem('gdp_rol'); localStorage.removeItem('gdp_nom'); localStorage.removeItem('gdp_carro'); } catch(e){}
+  var me = document.getElementById('bmisent'); if(me) me.parentNode.removeChild(me);
+  try { localStorage.removeItem('gdp_rol'); localStorage.removeItem('gdp_nom'); localStorage.removeItem('gdp_carro'); localStorage.removeItem('gdp_entrega'); sessionStorage.removeItem('gde_pedidos'); } catch(e){}
   var ve = document.getElementById('vendedor'); if(ve && esModoVendedor()){ ve.value = ''; ve.readOnly = false; }
   revisaCandado();
   pintaQuienSoy();

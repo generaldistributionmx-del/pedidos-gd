@@ -741,6 +741,154 @@ async function creaInvoice(token: string, realm: string, plan: Awaited<ReturnTyp
   }
 }
 
+// ---------- ENTREGAS (Manuel, 30/dic/2026) ----------
+// El que reparte marca en la tienda lo que no se quedo y el credito; la oficina
+// aprueba, y AQUI se corrige la factura. Nunca se da por bueno el "guardado":
+// se compara lo que QuickBooks devolvio contra lo que tenia que quedar.
+async function qb(token: string, realm: string, ruta: string, cuerpo?: unknown) {
+  const r = await fetch(`${API_BASE}/v3/company/${realm}/${ruta}${ruta.includes("?") ? "&" : "?"}minorversion=75`, {
+    method: cuerpo ? "POST" : "GET",
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" },
+    ...(cuerpo ? { body: JSON.stringify(cuerpo) } : {}),
+  });
+  const t = await r.text();
+  if (!r.ok) throw new Error(`QuickBooks respondio ${r.status}: ${t.slice(0, 300)}`);
+  return JSON.parse(t);
+}
+const c2 = (n: unknown) => Math.round((Number(n) + 1e-9) * 100) / 100;
+const traeFactura = async (token: string, realm: string, id: string) =>
+  (await qb(token, realm, `invoice/${encodeURIComponent(id)}?include=enhancedAllCustomFields`)).Invoice as Record<string, any>;
+const renglones = (inv: Record<string, any>) => (inv.Line ?? []).filter((l: any) => l.DetailType === "SalesItemLineDetail");
+
+function paraEntregar(inv: Record<string, any>) {
+  const lineas = renglones(inv).map((l: any) => ({
+    id: String(l.Id),
+    producto: limpia(l.Description || l.SalesItemLineDetail?.ItemRef?.name || "Producto").slice(0, 160),
+    cantidad: Number(l.SalesItemLineDetail?.Qty ?? 1),
+    precio: Number(l.SalesItemLineDetail?.UnitPrice ?? l.Amount),
+    importe: c2(l.Amount),
+  }));
+  const suma = c2(lineas.reduce((s: number, l: any) => s + l.importe, 0));
+  let problema = "";
+  if (c2(inv.Balance) !== c2(inv.TotalAmt)) problema = "Ya tiene un pago o credito aplicado.";
+  else if (!lineas.length) problema = "No tiene productos.";
+  else if (suma !== c2(inv.TotalAmt)) problema = "Trae descuento, impuesto o envio: ajustala en la oficina.";
+  return { lineas, problema };
+}
+
+const NOMBRE_MOTIVO: Record<string, string> = { no_quiso: "no lo quiso", danado: "danado", no_llego: "no llego", caducado: "caducado", roto: "roto", otro: "otro" };
+const ARTICULO_CREDITO: Record<string, string> = {
+  dulces: "Dulces Sueltos de Credit Memo", bebidas: "Bebidas Sueltas Credit Memo", snacks: "Sabrita Credit Memo", otros: "Sales",
+};
+
+async function aplicaEntrega(token: string, realm: string, e: Record<string, any>) {
+  const f = e.gd_entrega_facturas;
+  const marca = `Entrega ${e.id}`;
+  const meta = c2(Number(e.original) - Number(e.devuelto));
+  let inv = await traeFactura(token, realm, f.qb_id);
+
+  // 1. la factura: bajar lo que no se quedo
+  if (Number(e.devuelto) > 0 && !e.qb_factura_ok) {
+    if (c2(inv.TotalAmt) !== meta) {
+      if (c2(inv.TotalAmt) !== c2(e.original)) {
+        throw new Error(`La factura ${f.numero} ya no esta como cuando se entrego: ahora dice $${c2(inv.TotalAmt).toFixed(2)} y era de $${c2(e.original).toFixed(2)}. Revisala en QuickBooks.`);
+      }
+      const quita = new Map<string, number>();
+      for (const c of e.gd_entrega_cambios) quita.set(c.linea, (quita.get(c.linea) ?? 0) + Number(c.cantidad));
+      const era = new Map<string, any>((f.lineas ?? []).map((l: any) => [String(l.id), l]));
+      const nuevas: any[] = [];
+      let vistos = 0;
+      for (const l of (inv.Line ?? []) as any[]) {
+        if (l.DetailType === "SubTotalLineDetail") continue;
+        const q = quita.get(String(l.Id));
+        if (!q) { nuevas.push(l); continue; }
+        const o = era.get(String(l.Id));
+        const cant = Number(l.SalesItemLineDetail?.Qty ?? 1);
+        if (!o || cant !== Number(o.cantidad) || c2(l.Amount) !== c2(o.importe)) {
+          throw new Error(`En la factura ${f.numero} cambiaron renglones despues de asignarla. Revisala en QuickBooks.`);
+        }
+        vistos++;
+        const queda = cant - q;
+        if (queda > 0) nuevas.push({ ...l, Amount: c2(queda * Number(o.precio)), SalesItemLineDetail: { ...l.SalesItemLineDetail, Qty: queda, UnitPrice: Number(o.precio) } });
+      }
+      if (vistos !== quita.size) throw new Error(`En la factura ${f.numero} ya no estan todos los renglones. Revisala en QuickBooks.`);
+      if (!nuevas.some((l) => l.DetailType === "SalesItemLineDetail")) {
+        // QuickBooks no acepta una factura vacia: se queda un renglon en cero.
+        const l = renglones(inv)[0];
+        nuevas.push({ ...l, Amount: 0, SalesItemLineDetail: { ...l.SalesItemLineDetail, Qty: 0 } });
+      }
+      const detalle = e.gd_entrega_cambios.map((c: any) => `-${c.cantidad} ${c.producto} (${NOMBRE_MOTIVO[c.motivo]})`).join("; ");
+      const nota = `${inv.PrivateNote ? inv.PrivateNote + "\n" : ""}${marca}: era de $${c2(e.original).toFixed(2)}. ${detalle}`.slice(0, 3900);
+      await qb(token, realm, "invoice?include=enhancedAllCustomFields", { ...inv, Line: nuevas, PrivateNote: nota });
+      inv = await traeFactura(token, realm, f.qb_id);
+      if (c2(inv.TotalAmt) !== meta) throw new Error(`QuickBooks dejo la factura ${f.numero} en $${c2(inv.TotalAmt).toFixed(2)} y debia quedar en $${meta.toFixed(2)}. Revisala.`);
+    }
+    await base(`gd_entregas?id=eq.${e.id}`, { method: "PATCH", body: JSON.stringify({ qb_factura_ok: true }) });
+  }
+
+  // 2. el credito: aparte, y aplicado a ESTA factura (QuickBooks solo lo
+  //    aplica a la mas vieja del cliente; ver memoria quickbooks-cobros-cheques)
+  let credito: Record<string, any> | null = null;
+  if (Number(e.credito) > 0) {
+    const cliente = String(f.cliente_qb).replace(/[^0-9]/g, "");
+    const deCliente = async (tipo: string) =>
+      ((await qb(token, realm, `query?query=${encodeURIComponent(`select * from ${tipo} where CustomerRef = '${cliente}' orderby MetaData.CreateTime desc maxresults 100`)}`))
+        .QueryResponse?.[tipo] ?? []) as Record<string, any>[];
+    // Si se corto a la mitad, el credito ya puede estar hecho: se busca antes de hacer otro.
+    credito = (await deCliente("CreditMemo")).find((x) => String(x.PrivateNote ?? "").includes(marca)) ?? null;
+    if (!credito) {
+      const articulos = await traeArticulos(token, realm);
+      const lineas = e.gd_entrega_creditos.map((c: any) => {
+        const n = norm(ARTICULO_CREDITO[c.tipo]);
+        const it = articulos.find((a) => a.Type !== "Category" && norm(limpia(a.Name)) === n);
+        if (!it) throw new Error(`No encontre en QuickBooks el articulo "${ARTICULO_CREDITO[c.tipo]}" para hacer el credito.`);
+        if (it.Type === "Inventory") throw new Error(`"${it.Name}" mueve inventario; el credito no se hizo.`);
+        return { DetailType: "SalesItemLineDetail", Amount: c2(c.cantidad), Description: `${NOMBRE_MOTIVO[c.motivo]}${c.detalle ? ": " + c.detalle : ""}`,
+                 SalesItemLineDetail: { ItemRef: { value: String(it.Id) }, Qty: 1, UnitPrice: c2(c.cantidad) } };
+      });
+      let numero = await siguienteNumero(token, realm);
+      for (let i = 0; !credito; i++) {
+        try {
+          credito = (await qb(token, realm, "creditmemo", {
+            CustomerRef: { value: cliente }, ...(numero ? { DocNumber: numero } : {}), Line: lineas,
+            TxnDate: new Date().toLocaleDateString("en-CA", { timeZone: "America/Denver" }),
+            PrivateNote: `${marca} · credito de la factura ${f.numero}`,
+          })).CreditMemo;
+        } catch (err) {
+          if (!numero || i >= 10 || !/Duplicate Document Number|"code":"6140"/.test(String(err))) throw err;
+          numero = String(Number(numero) + 1);
+        }
+      }
+    }
+    await base(`gd_entregas?id=eq.${e.id}`, { method: "PATCH", body: JSON.stringify({ qb_credito_id: String(credito!.Id), qb_credito_num: credito!.DocNumber ?? null }) });
+
+    const ligas = (p: Record<string, any>) => (p.Line ?? []).flatMap((l: any) => (l.LinkedTxn ?? []).map((t: any) => ({ tipo: t.TxnType, id: String(t.TxnId), monto: c2(l.Amount) })));
+    const conCredito = async () => (await deCliente("Payment")).filter((p) => ligas(p).some((t: any) => t.tipo === "CreditMemo" && t.id === String(credito!.Id)));
+    const bien = (ps: Record<string, any>[]) => ps.some((p) => ligas(p).some((t: any) => t.tipo === "Invoice" && t.id === String(f.qb_id) && t.monto === c2(e.credito)));
+    const Line = [
+      { Amount: c2(e.credito), LinkedTxn: [{ TxnId: String(f.qb_id), TxnType: "Invoice" }] },
+      { Amount: c2(e.credito), LinkedTxn: [{ TxnId: String(credito!.Id), TxnType: "CreditMemo" }] },
+    ];
+    let pagos = await conCredito();
+    if (!bien(pagos)) {
+      if (!pagos.length) {
+        await qb(token, realm, "payment", { CustomerRef: { value: cliente }, TotalAmt: 0, Line, PrivateNote: marca });
+      } else if (pagos.length === 1 && c2(pagos[0].TotalAmt) === 0 && ligas(pagos[0]).filter((t: any) => t.tipo === "CreditMemo").length === 1) {
+        // El que hizo QuickBooks solo, con NUESTRO credito y sin dinero: se le cambia la factura.
+        await qb(token, realm, "payment", { ...pagos[0], Line });
+      } else {
+        throw new Error(`El credito ${credito!.DocNumber ?? ""} se hizo, pero QuickBooks lo repartio en otras facturas. Pasalo a mano a la ${f.numero}.`);
+      }
+      pagos = await conCredito();
+      if (!bien(pagos)) throw new Error(`El credito ${credito!.DocNumber ?? ""} se hizo, pero no quedo en la factura ${f.numero}. Pasalo a mano.`);
+    }
+  }
+  inv = await traeFactura(token, realm, f.qb_id);
+  // Puede ser menos si la oficina ya registro el pago; nunca mas.
+  if (c2(inv.Balance) > c2(e.a_pagar)) throw new Error(`La factura ${f.numero} quedo debiendo $${c2(inv.Balance).toFixed(2)} y debia ser $${c2(e.a_pagar).toFixed(2)}. Revisala.`);
+  return { total: c2(inv.TotalAmt), saldo: c2(inv.Balance), credito: credito?.DocNumber ?? null };
+}
+
 // ---------- las funciones de la base, con la sesion de quien llamo ----------
 // A proposito se usa SU sesion y no la llave de servicio: asi la revision
 // de "solo el dueno" vive en un solo lugar, dentro de gd_qb_aplicar.
@@ -1141,6 +1289,78 @@ Deno.serve(async (req) => {
         ok: true, de_verdad: true, resumen: plan.resumen,
         invoice: { id: inv?.Id, numero: inv?.DocNumber ?? null, total: inv?.TotalAmt ?? plan.total },
       });
+    }
+
+    // --- entregas: las facturas que se le pueden dar al que reparte ---
+    if (accion === "entrega_lista" || accion === "entrega_asigna") {
+      if (faltanSecretos()) return json({ ok: false, error: "Faltan los secretos QB_CLIENT_ID y QB_CLIENT_SECRET en Supabase." }, 400);
+      const { token, realm } = await accesoFresco();
+      if (accion === "entrega_lista") {
+        const dias = Math.min(Math.max(Number(cuerpo.dias) || 7, 1), 60);
+        const desde = new Date(Date.now() - dias * 86400000).toLocaleDateString("en-CA", { timeZone: "America/Denver" });
+        const d = await qb(token, realm, `query?query=${encodeURIComponent(`select * from Invoice where TxnDate >= '${desde}' orderby TxnDate desc maxresults 500`)}`);
+        const ya = new Set(((await base("gd_entrega_facturas?select=qb_id&estado=neq.quitada&order=creado.desc&limit=1000")) ?? []).map((x: any) => String(x.qb_id)));
+        const lista = (d.QueryResponse?.Invoice ?? []).filter((i: any) => Number(i.Balance) > 0 && !ya.has(String(i.Id)))
+          .map((i: any) => ({ id: String(i.Id), numero: i.DocNumber ?? String(i.Id), cliente: limpia(i.CustomerRef?.name), fecha: i.TxnDate, total: c2(i.TotalAmt), problema: paraEntregar(i).problema }));
+        return json({ ok: true, facturas: lista });
+      }
+      const ids = [...new Set(((cuerpo.facturas as unknown[]) ?? []).map((x) => String(x)))].slice(0, 60);
+      const rep = (await base(`gd_perfiles?select=id,entrega,activo&id=eq.${encodeURIComponent(String(cuerpo.delivery ?? ""))}`))?.[0];
+      if (!rep?.activo || !rep.entrega) return json({ ok: false, error: "Escoge quien va a repartir." }, 400);
+      if (!ids.length || ids.some((x) => !/^\d+$/.test(x))) return json({ ok: false, error: "Escoge las facturas." }, 400);
+      const tiendas: any[] = [];
+      for (let o = 0; ; o += 1000) {
+        const t = (await base(`gd_tiendas?select=id,nombre,qb_id&activo=eq.true&order=id&limit=1000&offset=${o}`)) ?? [];
+        tiendas.push(...t); if (t.length < 1000) break;
+      }
+      const hechas: string[] = [], problemas: string[] = [];
+      for (const id of ids) {
+        try {
+          const inv = await traeFactura(token, realm, id);
+          const { lineas, problema } = paraEntregar(inv);
+          if (problema) throw new Error(problema);
+          const cliente = limpia(inv.CustomerRef?.name), n = norm(cliente);
+          const iguales = tiendas.filter((t) => norm(limpia(t.nombre)) === n);
+          const tienda = tiendas.find((t) => t.qb_id && String(t.qb_id) === String(inv.CustomerRef?.value)) ?? (iguales.length === 1 ? iguales[0] : null);
+          await base("gd_entrega_facturas", { method: "POST", body: JSON.stringify({ qb_id: id, numero: inv.DocNumber ?? id, cliente, cliente_qb: String(inv.CustomerRef?.value),
+            tienda_id: tienda?.id ?? null, total: c2(inv.TotalAmt), lineas, delivery_id: rep.id, asignada_por: usuario }) });
+          hechas.push(inv.DocNumber ?? id);
+        } catch (e) {
+          const m = String((e as Error).message ?? e);
+          problemas.push(`${id}: ${/23505/.test(m) ? "ya estaba asignada." : m}`);
+        }
+      }
+      return json({ ok: hechas.length > 0, hechas, problemas, error: hechas.length ? undefined : problemas.join(" ") });
+    }
+
+    // --- entregas: corregir la factura de una entrega YA APROBADA por la oficina ---
+    if (accion === "entrega_aplica") {
+      const id = String(cuerpo.entrega ?? "");
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ ok: false, error: "Falta la entrega." }, 400);
+      const viejo = new Date(Date.now() - 180000).toISOString();
+      // Se aparta: dos toques seguidos no la corrigen dos veces.
+      const mia = await base(`gd_entregas?id=eq.${id}&estado=eq.aprobada&or=(qb_estado.in.(pendiente,error),and(qb_estado.eq.aplicando,qb_desde.lt.${viejo}))`,
+        { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ qb_estado: "aplicando", qb_desde: new Date().toISOString(), qb_error: null }) });
+      if (!mia?.length) {
+        const y = (await base(`gd_entregas?select=qb_estado&id=eq.${id}`))?.[0];
+        if (y?.qb_estado === "lista") return json({ ok: true, repetido: true });
+        return json({ ok: false, error: y?.qb_estado === "aplicando" ? "Se esta corrigiendo. Espera un momento." : "Primero hay que aprobarla." }, 400);
+      }
+      if (cuerpo.a_mano === true) {
+        await base(`gd_entregas?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ qb_estado: "lista", qb_error: "Corregida a mano" }) });
+        return json({ ok: true, a_mano: true });
+      }
+      try {
+        if (faltanSecretos()) throw new Error("Faltan los secretos QB_CLIENT_ID y QB_CLIENT_SECRET en Supabase.");
+        const { token, realm } = await accesoFresco();
+        const e = (await base(`gd_entregas?id=eq.${id}&select=*,gd_entrega_facturas(*),gd_entrega_cambios(*),gd_entrega_creditos(*)`))[0];
+        const r = await aplicaEntrega(token, realm, e);
+        await base(`gd_entregas?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ qb_estado: "lista", qb_error: null }) });
+        return json({ ok: true, ...r });
+      } catch (e) {
+        await base(`gd_entregas?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ qb_estado: "error", qb_error: String((e as Error).message ?? e).slice(0, 500) }) }).catch(() => {});
+        throw e;
+      }
     }
 
     return json({ ok: false, error: `No conozco la accion "${accion}".` }, 400);
